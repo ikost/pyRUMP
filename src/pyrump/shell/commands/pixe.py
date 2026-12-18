@@ -29,7 +29,7 @@ from ...pixe.detector import COMPOUNDS, Absorber, angles, disc_solid_angle_msr
 from ...pixe.yields import Exposure
 from ..dispatch import ArgReader, CommandError, CommandTable
 from ..session import Buffer
-from .. import pixe_plotting
+from .. import pixe_plotting, plotting
 from .rump import FIGSAVE_DPI, EnterMode, Return, describe_topic
 
 #: Extensions a bare ``GET name`` tries, in order.
@@ -43,7 +43,12 @@ PIXE_SUFFIXES = (".PIX", ".pix")
 
 def enter(session, args: ArgReader) -> None:
     """``PIXE [command]`` at the RUMP level: enter the PIXE prompt (turning
-    PIXE on), or run one PIXE command without entering it."""
+    PIXE on), or run one PIXE command without entering it.
+
+    With an RBS plot on screen, the PIXE window comes up at once, showing
+    the same buffers -- as the next RBS redraw would -- rather than waiting
+    for a PLOT or COMPARE that the plot already showing makes look needless.
+    """
     if args:
         execute_in_pixe(session, args)
         return
@@ -51,6 +56,8 @@ def enter(session, args: ArgReader) -> None:
     if not state.enabled:
         state.enabled = True
         print("PIXE enabled: PLOT and COMPARE now show PIXE too (DISABLE turns it off)")
+    if session.traces and plotting.is_open(session) and not pixe_plotting.is_open(session):
+        pixe_plotting.follow(session)
     raise EnterMode("pixe")
 
 

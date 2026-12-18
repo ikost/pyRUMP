@@ -81,6 +81,23 @@ def test_entering_turns_pixe_on_and_return_keeps_it_on(session):
     assert stack == ["rump"] and session.pixe.enabled
 
 
+def test_turning_pixe_on_under_an_rbs_plot_shows_the_pixe_window(empty_session):
+    """GETNRA, COMPARE, PIXE GET and only then PIXE: the PIXE window comes
+    up with the same buffers at once, without another RBS PLOT/COMPARE."""
+    session = empty_session
+    stack = run(session, f"getnra {EXAMPLES / 'MnPt.xnra'}", "compare",
+                f"pixe get {EXAMPLES / 'MnPt.PIX'}")
+    assert session.pixe.figure is None  # PIXE still off: nothing to show
+    run(session, "pixe", stack=stack)
+    labels = [line.get_label() for line in session.pixe.figure.axes[0].get_lines()]
+    assert "simulation" in labels and any(label == "MA8408" for label in labels)
+
+
+def test_turning_pixe_on_with_no_rbs_plot_opens_nothing(session):
+    run(session, f"pixe get {EXAMPLES / 'MnPt.PIX'}", "pixe")
+    assert session.pixe.figure is None
+
+
 def test_disable_turns_pixe_off_and_leaves(session):
     stack = run(session, f"pixe get {EXAMPLES / 'MnPt.PIX'}", "pixe", "plot")
     assert session.pixe.figure is not None
