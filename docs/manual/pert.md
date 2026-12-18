@@ -288,11 +288,14 @@ but not in their X-ray lines: Ta–W, Fe–Ni, Ni–Co.
 `ATOMS` and `SPECIES` take `PIXE` after the element
 ([`COMPOSITION 2 Fe PIXE`](#composition)). Without it, or with `RBS`, the
 element is fitted to the RBS spectrum, as in RUMP. Everything else —
-thicknesses, calibration, beam — is always fitted to RBS. GO then
+thicknesses, the RBS calibration, beam — is always fitted to RBS. The PIXE
+spectrum's own calibration can be fitted to it too, with
+[`PIXOFFSET`](#pixoffset-new) and [`PIXSLOPE`](#pixslope-new). GO then
 alternates:
 
-1. the `PIXE` parameters, and H with [`PIXH`](#pixh-new), fitted to the PIXE
-   spectrum over the `PIXWIN` channels, everything else held;
+1. the `PIXE` parameters, H with [`PIXH`](#pixh-new) and the PIXE
+   calibration, fitted to the PIXE spectrum over the `PIXWIN` channels,
+   everything else held;
 2. the rest fitted to the RBS spectrum over the [`WINDOW`](#window)
    channels, the PIXE parameters held;
 
@@ -365,7 +368,8 @@ narrow it to ±0.021. The whole analysis of a measured Fe–Ni film, from
 loading the data to saving the session, is the
 [FeNi worked example](../getting-started/feni-rbs-pixe.md).
 
-`PIXWIN` and `PIXH` need all four letters, so that `PIXE` (or `PIX`) still
+`PIXWIN`, `PIXH`, `PIXOFFSET` and `PIXSLOPE` need four letters at least
+(`PIXW`, `PIXH`, `PIXO`, `PIXS`), so that `PIXE` (or `PIX`) still
 opens the PIXE prompt from PERT, as it does at every other prompt.
 
 ### Parameters
@@ -531,17 +535,18 @@ Varies the energy calibration's slope, in keV per channel.
 PERT Command: slope
 ```
 
-#### `OFFSET` / `KEV(0)`
+#### `KEV(0)` / `OFFSET`
 
 ```
-usage: OFFSET [<min> <max>]
+usage: KEV(0) [<min> <max>]
 ```
 
-Varies the energy calibration's offset, in keV, e.g. to follow a
-sample-charging shift.
+Varies the RBS energy calibration's offset, in keV, e.g. to follow a
+sample-charging shift. `OFFSET` is a synonym; both save as `kev(0)`. The
+PIXE spectrum's offset is [`PIXOFFSET`](#pixoffset-new).
 
 ```
-PERT Command: offset
+PERT Command: kev(0)
 ```
 
 #### `PIXH` `[new]`
@@ -574,6 +579,97 @@ lines there must not be fitted to PIXE: its amount, from RBS, sets the
 scale. GO refuses `PIXH` when every element with lines of a fitted shell
 in the windows is fitted to PIXE (`ATOMS 1 W PIXE` and `ATOMS 1 Ta PIXE`
 together, say).
+
+#### `PIXOFFSET` `[new]`
+
+```
+usage: PIXOFFSET [<min> <max>]
+```
+
+Varies the PIXE spectrum's energy offset, in keV, fitted to the PIXE
+spectrum over the [`PIXWIN`](#pixwin-new) channels: it moves the simulated
+peaks until they sit on the measured ones. The X-ray detector's
+calibration drifts a little from run to run, and a peak a few eV off
+leaves a large residual on either side of it that no composition or H
+can fit away.
+
+GO starts from the spectrum's own calibration (its header, or PIXE
+`CALIB`) and writes the fitted value back to **that spectrum only**, not
+to PIXE `CALIB`'s default: each measurement keeps its own, and the next
+file starts again from its own header. A
+[`SNAPSHOT`](shell.md#snapshot-snap-new) saves it. Nothing else needs to be fitted to PIXE: `PIXOFFSET` alone, with
+every amount from RBS, just lines the PIXE calibration up.
+
+```
+PERT Command: pixwin 618 846         /* Fe and Ni K lines, 6.2-8.5 keV */
+PERT Command: pixoffset
+PERT Command: go
+  Fitting film: Si [20000/cm2] - NiFe0.25 [1000/cm2]
+  PIXE, channels 618-846: pixoffset
+
+  fit took 0.10 s
+
+  PIXE: reduced chi-square 0.8583 on 228 dof   (was 11.2338)
+  8 evaluations, converged
+  pixoffset                  -0.0381253 keV  +/- 0.0005252 keV   (was -0.0636456 keV)
+```
+
+That's a simulated Ni–Fe film whose header offset was 25 eV off (truth:
+−0.0386 keV).
+
+**Meant for `~/.pyrumprc`.** A drifting calibration is the rule, not the
+exception, so put `PIXOFFSET` (and `PIXSLOPE`) in your startup file:
+
+```
+pert pixoffset -0.1 0.1
+```
+
+Unlike the other selections it is *standing*: it survives `PERT GET` of a
+`.pert` file that doesn't mention it, and `CLEAR` (which says what it
+kept). `CLEAR <n>` removes it. Since no `PIXWIN` is set at startup,
+selecting it only notes that it needs one. GO then:
+
+* with `PIXWIN` windows and a PIXE spectrum in the buffer, fits it;
+* without either, **warns and leaves it out** — an RBS-only fit runs as
+  before — and says so in the `.report` too:
+
+```
+  warning: PIXOFFSET not varied: no PIXWIN channels are set -- PIXWIN <lo> <hi> on clear PIXE peaks
+```
+
+GO refuses it when no simulated line falls in the `PIXWIN` windows: there
+is nothing to line up. The fit finds shifts up to about one peak width
+(≈ 50 eV); for a larger one, set a closer start with PIXE `CALIB` first.
+
+#### `PIXSLOPE` `[new]`
+
+```
+usage: PIXSLOPE [<min> <max>]
+```
+
+Varies the PIXE spectrum's gain, in keV per channel — otherwise as
+[`PIXOFFSET`](#pixoffset-new): fitted over the `PIXWIN` channels, written
+back to the spectrum only, standing, left out with a warning when there is
+nothing to fit it to.
+
+With `PIXOFFSET`, it needs lines **far apart**: over one peak the offset
+and the gain trade off. Put one window low and one high, e.g. on Si K
+(1.74 keV) and on the film's K or L lines. GO warns when the lines in the
+windows span less than 1 keV:
+
+```
+PERT Command: pixwin 162 192         /* Si K, 1.6-1.9 keV */
+PERT Command: pixwin 618 846         /* Fe and Ni K, 6.2-8.5 keV */
+PERT Command: pixoffset
+PERT Command: pixslope
+PERT Command: go
+  ...
+  pixoffset                  -0.0388966 keV  +/- 0.0003075 keV   (was -0.0486456 keV)
+  pixslope                   0.0100981 keV/ch  +/- 1.029e-06 keV/ch   (was 0.0101434 keV/ch)
+```
+
+There the header gain was 0.46 % high and its offset 10 eV off — the RC43
+header error described under [PIXE: calibration](pixe.md#detector-setup).
 
 ### Reading the fit report
 

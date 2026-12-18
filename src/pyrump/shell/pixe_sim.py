@@ -39,13 +39,17 @@ def simulate(session) -> PixeSpectrum | None:
     )
 
 
-def simulate_with(session, sample, beam, geometry, measurement, h, data) -> PixeSpectrum:
+def simulate_with(
+    session, sample, beam, geometry, measurement, h, data, calibration=None,
+) -> PixeSpectrum:
     """The PIXE simulation for these inputs -- what :func:`simulate` runs
     for the ACTIVE buffer, and PERT's GO for each trial of a fit.
     ``geometry`` is the RBS buffer's (or the trial's): under THETA RBS the
     PIXE detector takes its tilt. ``data``,
     the measured PIXE spectrum (or ``None``), gives the live fraction and
-    the channels; the detector and escape setting are the PIXE prompt's."""
+    the channels; the detector and escape setting are the PIXE prompt's.
+    ``calibration``, PERT's trial PIXOFFSET/PIXSLOPE, replaces the
+    spectrum's own."""
     state = session.pixe
     exposure = Exposure(
         charge_uC=measurement.charge_uC,
@@ -59,5 +63,6 @@ def simulate_with(session, sample, beam, geometry, measurement, h, data) -> Pixe
         session.registry, session.table, include_substrate=True,
         faithful=session.settings.faithful,
     )
-    calibration = data.calibration if data is not None else state.calibration
+    if calibration is None:
+        calibration = data.calibration if data is not None else state.calibration
     return synthesize(lines, calibration, state.detector, escape=state.escape)

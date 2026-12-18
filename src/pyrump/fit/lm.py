@@ -156,12 +156,19 @@ def fit(
     # scipy needs the start strictly inside the bounds.
     start = np.clip(start, lower + 1e-12, upper - 1e-12)
 
+    # Relative step, matching RUMP's 1% numerical derivative -- except for a
+    # parameter that asks for an absolute one (Parameter.step). scipy's step
+    # is diff_step * max(1, |x|), so dividing by that gives the absolute size.
+    diff_step = np.array([
+        p.step / max(1.0, abs(x)) if p.step else derivative_step
+        for p, x in zip(parameters, start)
+    ])
+
     outcome = least_squares(
         residuals,
         start,
         bounds=(lower, upper),
-        # Relative step, matching RUMP's 1% numerical derivative.
-        diff_step=derivative_step,
+        diff_step=diff_step,
         # RUMP stops when chi-square stops improving (EpsCrit, relative), so
         # ftol carries eps. scipy's xtol compares a step with the norm of the
         # whole parameter vector, which a thickness in 1e15 at/cm^2 dominates:

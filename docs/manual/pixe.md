@@ -508,9 +508,15 @@ Ni–Co) get their ratio from their X-ray lines; the
 [FeNi worked example](../getting-started/feni-rbs-pixe.md) goes through
 one.
 
-Still to come: the PIXE energy calibration and resolution as fit
-parameters, the background (with its scale s), and fitting the PIXE spectrum
-on its own, without RBS.
+The PIXE energy calibration drifts a little from run to run.
+[`PIXOFFSET`](pert.md#pixoffset-new) and [`PIXSLOPE`](pert.md#pixslope-new)
+fit the spectrum's offset and gain over the same `PIXWIN` windows, starting
+from its header, and keep the result with that spectrum alone. Put them in
+`~/.pyrumprc` (`pert pixoffset`): without PIXE windows GO warns and leaves
+them out.
+
+Still to come: the PIXE resolution as a fit parameter, the background
+(with its scale s), and fitting the PIXE spectrum on its own, without RBS.
 
 ### Known limitations
 

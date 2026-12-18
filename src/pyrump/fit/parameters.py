@@ -32,6 +32,9 @@ class FitInputs:
     #: PIXE's instrumental constants H for K, L and M lines, when a fit
     #: includes the PIXE spectrum (:func:`pixe_h`).
     pixe_h: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    #: The PIXE spectrum's energy calibration, when a fit varies it
+    #: (:func:`pixe_offset`, :func:`pixe_slope`).
+    pixe_calibration: object | None = None
 
 
 @dataclass(slots=True)
@@ -45,6 +48,11 @@ class Parameter:
     upper: float = np.inf
     scale: float = 1.0
     """Typical magnitude, used to size the numerical-derivative step."""
+    step: float | None = None
+    """An absolute numerical-derivative step, in the parameter's own unit,
+    for a quantity RUMP's 1 % relative step is far too coarse for: scipy's
+    relative step is 1 % of max(1, |x|), which is 10 eV on a PIXE offset in
+    keV, and 100 % on a PIXE gain of 0.01 keV/ch. ``None``: the 1 % step."""
 
 
 def _beam(field: str) -> tuple[Callable, Callable]:
@@ -172,6 +180,39 @@ def pixe_h(family: str) -> Parameter:
         inp.pixe_h = tuple(h)
 
     return Parameter(f"pixe_h[{family.upper()}]", get, set_, lower=0.0, upper=np.inf)
+
+
+#: Derivative steps for the PIXE calibration: 0.5 eV on the offset, and
+#: 1e-6 keV/ch on the gain -- 1e-4 of a typical 10 eV/ch, 0.6 eV at Mn Ka.
+#: Both are small next to a PIXE peak (sigma ~50 eV), and the peaks are
+#: integrated over the channel edges, so the spectrum is smooth in either.
+PIXE_OFFSET_STEP = 5e-4
+PIXE_SLOPE_STEP = 1e-6
+
+
+def pixe_offset() -> Parameter:
+    """The PIXE spectrum's energy offset, keV: the shift of its whole energy
+    scale, as a calibration that drifted between runs needs."""
+
+    def get(inp: FitInputs) -> float:
+        return float(inp.pixe_calibration.kev0)
+
+    def set_(inp: FitInputs, value: float) -> None:
+        inp.pixe_calibration = replace(inp.pixe_calibration, kev0=value)
+
+    return Parameter("pixe_kev0", get, set_, scale=0.01, step=PIXE_OFFSET_STEP)
+
+
+def pixe_slope() -> Parameter:
+    """The PIXE spectrum's gain, keV per channel."""
+
+    def get(inp: FitInputs) -> float:
+        return float(inp.pixe_calibration.kevch)
+
+    def set_(inp: FitInputs, value: float) -> None:
+        inp.pixe_calibration = replace(inp.pixe_calibration, kevch=value)
+
+    return Parameter("pixe_kevch", get, set_, lower=0.0, scale=0.01, step=PIXE_SLOPE_STEP)
 
 
 #: Parameters that need no arguments, by RUMP's own names.

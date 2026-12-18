@@ -37,6 +37,8 @@ from ...fit.parameters import (
     equation_parameter,
     parameter,
     pixe_h,
+    pixe_offset,
+    pixe_slope,
     thickness,
 )
 from ...fit.windows import MAX_ERROR_WINDOWS, Window, WindowSet
@@ -79,6 +81,8 @@ def _bound_unit(entry: Vary, script) -> str:
         return script.layers[entry.layer].unit
     if entry.kind == "atoms":
         return _AREAL
+    if entry.kind == "pixe_calib":
+        return _PIXE_CALIBRATION[entry.name][1]
     return ""
 
 
@@ -162,7 +166,7 @@ class Vary:
     """
 
     parameter: object
-    kind: str                 # thickness | composition | atoms | species | equation | simple | sample | pixe_h
+    kind: str                 # thickness | composition | atoms | species | equation | simple | sample | pixe_h | pixe_calib
     layer: int = -1
     index: int = -1
     symbol: str = ""
@@ -170,7 +174,8 @@ class Vary:
     bounds: tuple[float, float] | None = None
     spectrum: str = "rbs"
     """Which spectrum GO fits it to: ``"rbs"``, or ``"pixe"`` for a
-    COMPOSITION, ATOMS or SPECIES typed with ``PIXE``, and for ``PIXH``."""
+    COMPOSITION, ATOMS or SPECIES typed with ``PIXE``, and for ``PIXH``,
+    ``PIXOFFSET`` and ``PIXSLOPE``."""
 
 
 @dataclass(slots=True)
@@ -601,7 +606,8 @@ def cmd_normalize(session, args: ArgReader) -> None:
 
 def cmd_pixwin(session, args: ArgReader) -> None:
     """``PIXWIN <lo> <hi>`` -- the PIXE channels that COMPOSITION, ATOMS
-    and SPECIES typed with ``PIXE`` (and ``PIXH``) are fitted over; GO fits
+    and SPECIES typed with ``PIXE`` (and ``PIXH``, ``PIXOFFSET`` and
+    ``PIXSLOPE``) are fitted over; GO fits
     those to the PIXE spectrum and everything else to the RBS one, in turn
     until neither moves. Channels are numbered as the ``.PIX`` file numbers
     them, as PIXE ``REGION`` takes them. Put the windows on clear peaks: the
@@ -665,6 +671,81 @@ def cmd_pixh(session, args: ArgReader) -> None:
     ))
 
 
+#: PIXOFFSET and PIXSLOPE: the PIXE spectrum's own energy calibration.
+_PIXE_CALIBRATION = {
+    "pixoffset": (pixe_offset, "keV"),
+    "pixslope": (pixe_slope, "keV/ch"),
+}
+
+
+def _pixe_calibration_handler(name: str):
+    """PIXOFFSET or PIXSLOPE, with an optional trailing bound."""
+    make, unit = _PIXE_CALIBRATION[name]
+
+    def handler(session, args: ArgReader) -> None:
+        bound = _optional_bounds(args)
+        args.done()
+        param = make()
+        if bound is not None:
+            param = replace(param, lower=bound[0], upper=bound[1])
+        _add(session, Vary(
+            parameter=param, kind="pixe_calib", name=name, bounds=bound, spectrum="pixe",
+        ))
+        if not state_for(session).pixe_windows:
+            print(
+                f"  note: {name.upper()} is fitted over the PIXWIN channels, and none "
+                "is set -- PIXWIN <lo> <hi> on clear PIXE peaks, or GO leaves it out"
+            )
+
+    handler.__doc__ = (
+        f"``{name.upper()} [<min> <max>]`` -- vary the PIXE spectrum's "
+        + ("energy offset" if name == "pixoffset" else "gain")
+        + f", in {unit}, fitted to the PIXE spectrum over the ``PIXWIN`` "
+        "channels. Starts from the spectrum's own calibration (its header, "
+        "or PIXE ``CALIB``), and GO writes the fitted value back to that "
+        "spectrum only, so each measurement keeps its own. A standing "
+        "selection meant for ``~/.pyrumprc``: it survives ``GET`` and "
+        "``CLEAR`` (``CLEAR <n>`` removes it), and without ``PIXWIN`` "
+        "windows or a PIXE spectrum GO warns and leaves it out. A pyRUMP "
+        "addition."
+    )
+    return handler
+
+
+cmd_pixoffset = _pixe_calibration_handler("pixoffset")
+cmd_pixslope = _pixe_calibration_handler("pixslope")
+
+_PIXE_CALIBRATION_DETAILS = """\
+Fitted to the PIXE spectrum over the PIXWIN channels -- set PIXWIN <lo> <hi>
+on clear PIXE peaks first. It starts from the spectrum's own calibration
+(its header, or PIXE CALIB), and GO writes the result back to that
+spectrum only, so each measurement keeps its own.
+
+Made for ~/.pyrumprc (pert pixoffset -0.1 0.1): it survives PERT GET and
+CLEAR (CLEAR <n> removes it), and when there are no PIXWIN windows or no
+PIXE spectrum, GO warns and leaves it out instead of failing."""
+
+cmd_pixoffset.details = _PIXE_CALIBRATION_DETAILS
+cmd_pixslope.details = _PIXE_CALIBRATION_DETAILS + """
+
+With PIXOFFSET, it needs lines far apart -- one window low (e.g. Si K,
+1.74 keV) and one high: over a single peak the offset and gain trade off,
+and GO warns."""
+
+
+def _fresh_state(state: PertState) -> PertState:
+    """A new PERT state for GET or CLEAR: the standing preferences (AUTOCMP,
+    AUTOSNAP, HIGHLIGHT) and the PIXE calibration selections, all
+    typically set once in ``~/.pyrumprc``, carried over -- so ``PERT GET
+    usual.pert GO`` still fits the PIXE calibration a startup file asked
+    for. Everything else -- windows, the other parameters -- is the
+    file-specific selection GET replaces."""
+    return PertState(
+        varying=[v for v in state.varying if v.kind == "pixe_calib"],
+        autocmp=state.autocmp, autosnap=state.autosnap, highlight=state.highlight,
+    )
+
+
 #: The selections that take ``PIXE`` or ``RBS``: what an element's X-ray
 #: lines measure. Everything else -- thicknesses, calibration, beam,
 #: profiles -- is fitted to the RBS spectrum.
@@ -721,11 +802,10 @@ def cmd_get(session, args: ArgReader) -> None:
     path = session.locate(typed)
     if path is None:
         raise CommandError(f"no such file: {typed}")
-    # autocmp/report/highlight are standing preferences (typically set once from
-    # .pyrumprc), not part of the file-specific selection GET replaces --
-    # carry them over so a fresh GET doesn't silently turn them back off.
-    state = state_for(session)
-    session.pert = PertState(autocmp=state.autocmp, autosnap=state.autosnap, highlight=state.highlight)
+    # The standing preferences and PIXOFFSET/PIXSLOPE (typically set once
+    # from .pyrumprc) are not part of the file-specific selection GET
+    # replaces -- carry them over so a fresh GET doesn't silently drop them.
+    session.pert = _fresh_state(state_for(session))
     execute_file(session, path, stack=["rump", "pert"])
     print(f"read {path}")
     print(state_for(session).describe(session.script, session))
@@ -747,10 +827,10 @@ def cmd_save(session, args: ArgReader) -> None:
 
 def cmd_clear(session, args: ArgReader) -> None:
     if not args:
-        # Same standing-preference carve-out as GET (see cmd_get).
-        state = state_for(session)
-        session.pert = PertState(autocmp=state.autocmp, autosnap=state.autosnap, highlight=state.highlight)
-        print("  PERT settings cleared")
+        # Same standing carve-out as GET (see cmd_get).
+        session.pert = _fresh_state(state_for(session))
+        kept = [v.name for v in session.pert.varying]
+        print("  PERT settings cleared" + (f" (kept {', '.join(kept)})" if kept else ""))
         _show_windows(session)
         return
     n = args.integer("a parameter number")
@@ -931,6 +1011,12 @@ def _write_back(session, entry: Vary, inputs: FitInputs, before: float) -> None:
         setattr(session.script, entry.name, value)
     elif entry.kind == "pixe_h":
         session.pixe.h = tuple(inputs.pixe_h)
+    elif entry.kind == "pixe_calib":
+        # This buffer's PIXE spectrum only, not PIXE CALIB's default: the
+        # calibration drifts from run to run, so each measurement keeps its
+        # own (and a SNAPSHOT restores it, after its PIXE GET).
+        buffer = session.buffers.require_active()
+        buffer.pixe.spectrum.calibration = inputs.pixe_calibration
     else:
         # A buffer parameter. fit() mutates ``inputs`` in place and leaves it
         # holding the best-fit objects, so the buffer just adopts them.
@@ -991,8 +1077,9 @@ def _display(session, entry: Vary, per_areal: float | None):
     """How GO shows ``entry``'s values, as ``(factor, format, unit)``.
 
     A THICKNESS is shown in its layer's own unit, the way SIM SHOW lists it
-    (``factor`` converts from the fit's 1e15 at/cm^2), and an ATOMS amount in
-    /CM2; anything else as the fit holds it, with no unit.
+    (``factor`` converts from the fit's 1e15 at/cm^2), an ATOMS amount in
+    /CM2, and the PIXE calibration in keV or keV/ch, as PIXE CALIB takes it;
+    anything else as the fit holds it, with no unit.
     """
     if entry.kind == "thickness":
         if per_areal is None:
@@ -1000,6 +1087,8 @@ def _display(session, entry: Vary, per_areal: float | None):
         return per_areal, thickness_label, session.script.layers[entry.layer].unit
     if entry.kind == "atoms":
         return 1.0, _g6, _AREAL
+    if entry.kind == "pixe_calib":
+        return 1.0, _g6, _PIXE_CALIBRATION[entry.name][1]
     return 1.0, _g6, ""
 
 
@@ -1030,6 +1119,10 @@ class _PixePlan:
     """The shells PIXH varies, each with the PIXE-fitted elements whose
     lines of that shell fall in the windows."""
 
+    warnings: list[str] = field(default_factory=list)
+    """What GO should warn about before it fits, e.g. PIXOFFSET and PIXSLOPE
+    over lines too close together to tell them apart."""
+
 
 def _pixe_mask(state: PertState, pixe) -> np.ndarray:
     """The PIXWIN channels as a mask over the PIXE spectrum."""
@@ -1047,15 +1140,10 @@ def _pixe_mask(state: PertState, pixe) -> np.ndarray:
     return mask
 
 
-def _counts_in_windows(session, pixe, mask, inputs: FitInputs) -> dict:
+def _counts_in_windows(simulated, mask) -> dict:
     """Simulated counts in the PIXE windows, by ``(layer, element, shell)``."""
     from ...pixe.spectrum import synthesize
-    from ..pixe_sim import simulate_with
 
-    simulated = simulate_with(
-        session, inputs.sample, inputs.beam, inputs.geometry, inputs.measurement,
-        inputs.pixe_h, pixe,
-    )
     groups: dict[tuple[int, str, str], list] = {}
     for line in simulated.lines:
         for layer, counts in line.by_layer.items():
@@ -1073,12 +1161,61 @@ def _counts_in_windows(session, pixe, mask, inputs: FitInputs) -> dict:
     return result
 
 
-def _pixe_plan(session, state: PertState, data_buffer, inputs: FitInputs) -> _PixePlan | None:
+def _line_span(simulated, mask) -> float:
+    """How far apart in energy (keV) the simulated lines inside the PIXE
+    windows are: what pins a gain, beside an offset."""
+    calibration = simulated.calibration
+    energies = []
+    for line in simulated.lines:
+        index = int(np.floor(calibration.channel_of(line.energy_keV)))
+        if line.counts >= 1.0 and 0 <= index < mask.size and mask[index]:
+            energies.append(line.energy_keV)
+    return max(energies) - min(energies) if energies else 0.0
+
+
+#: PIXOFFSET with PIXSLOPE wants lines at least this far apart (keV) in the
+#: PIXE windows: over one peak (or one close group) the two trade off.
+SLOPE_SPAN_KEV = 1.0
+
+
+def _skip_pixe_calibration(state: PertState, data_buffer) -> tuple[list[Vary], str | None]:
+    """GO's selection, less PIXOFFSET/PIXSLOPE when there is nothing to fit
+    them to -- no PIXWIN windows, or no PIXE spectrum in the buffer -- and
+    the warning that says so. They are standing selections, typically from
+    ``~/.pyrumprc``, so an RBS fit without PIXE runs without them instead of
+    failing. With other PIXE parameters selected, :func:`_pixe_plan`'s own
+    refusals apply to all of them."""
+    calibration = [v for v in state.varying if v.kind == "pixe_calib"]
+    if not calibration or any(
+        v.spectrum == "pixe" and v.kind != "pixe_calib" for v in state.varying
+    ):
+        return state.varying, None
+    if not state.pixe_windows:
+        reason = "no PIXWIN channels are set -- PIXWIN <lo> <hi> on clear PIXE peaks"
+    elif data_buffer.pixe is None:
+        reason = (
+            "the active buffer has no PIXE spectrum -- PIXE GET <file>, or PIXE PAIR ON "
+            "and read the .RBS again"
+        )
+    else:
+        return state.varying, None
+    names = " and ".join(v.name.upper() for v in calibration)
+    return (
+        [v for v in state.varying if v.kind != "pixe_calib"],
+        f"  warning: {names} not varied: {reason}",
+    )
+
+
+def _pixe_plan(
+    session, state: PertState, data_buffer, inputs: FitInputs, varying: list[Vary] | None = None,
+) -> _PixePlan | None:
     """GO's PIXE fit, checked before anything runs -- or ``None`` when
-    nothing is fitted to the PIXE spectrum."""
+    nothing is fitted to the PIXE spectrum. ``varying`` is GO's selection
+    (``state.varying`` unless :func:`_skip_pixe_calibration` left some out)."""
     from ..pixe_sim import simulate_with
 
-    pixe_side = [v for v in state.varying if v.spectrum == "pixe"]
+    selected = state.varying if varying is None else varying
+    pixe_side = [v for v in selected if v.spectrum == "pixe"]
     if not pixe_side:
         return None
     names = ", ".join(v.name for v in pixe_side)
@@ -1094,7 +1231,30 @@ def _pixe_plan(session, state: PertState, data_buffer, inputs: FitInputs) -> _Pi
             "-- PIXE GET <file>, or PIXE PAIR ON and read the .RBS again"
         )
     mask = _pixe_mask(state, pixe)
-    counts = _counts_in_windows(session, pixe, mask, inputs)
+    simulated = simulate_with(
+        session, inputs.sample, inputs.beam, inputs.geometry, inputs.measurement,
+        inputs.pixe_h, pixe, calibration=inputs.pixe_calibration,
+    )
+    counts = _counts_in_windows(simulated, mask)
+
+    warnings_: list[str] = []
+    calibration = {v.name for v in pixe_side if v.kind == "pixe_calib"}
+    if calibration:
+        names = " and ".join(sorted(n.upper() for n in calibration))
+        if sum(counts.values()) < 1.0:
+            raise CommandError(
+                f"go: {names} lines up the simulated PIXE peaks with the measured ones, "
+                "but no simulated line falls in the PIXE windows -- move PIXWIN onto "
+                "the sample's peaks"
+            )
+        if calibration == {"pixoffset", "pixslope"}:
+            span = _line_span(simulated, mask)
+            if span < SLOPE_SPAN_KEV:
+                warnings_.append(
+                    f"  warning: PIXOFFSET and PIXSLOPE together need PIXE lines far "
+                    f"apart, but those in the PIXE windows span {span:.2f} keV -- add a "
+                    "window on a peak at another energy, or vary PIXOFFSET alone"
+                )
 
     elements = [v for v in pixe_side if v.kind in _TAGGABLE]
     tagged = {(v.layer, v.symbol) for v in elements}
@@ -1122,8 +1282,8 @@ def _pixe_plan(session, state: PertState, data_buffer, inputs: FitInputs) -> _Pi
             )
 
     shells: dict[str, list[str]] = {}
-    varying = list(state.varying)
-    pixh = next((v for v in state.varying if v.kind == "pixe_h"), None)
+    varying = list(selected)
+    pixh = next((v for v in selected if v.kind == "pixe_h"), None)
     if pixh is not None:
         if not elements:
             raise CommandError(
@@ -1164,14 +1324,14 @@ def _pixe_plan(session, state: PertState, data_buffer, inputs: FitInputs) -> _Pi
     def run_pixe(current: FitInputs) -> np.ndarray:
         return simulate_with(
             session, current.sample, current.beam, current.geometry,
-            current.measurement, current.pixe_h, pixe,
+            current.measurement, current.pixe_h, pixe, calibration=current.pixe_calibration,
         ).counts
 
     first = round(pixe.calibration.first)
     windows = WindowSet(error=[Window(w.low - first, w.high - first) for w in state.pixe_windows])
     return _PixePlan(
         simulate=run_pixe, data=np.asarray(pixe.spectrum.counts, dtype=float),
-        windows=windows, varying=varying, shells=shells,
+        windows=windows, varying=varying, shells=shells, warnings=warnings_,
     )
 
 
@@ -1232,6 +1392,11 @@ def cmd_go(session, args: ArgReader) -> None:
     data_buffer = session.buffers.require_active()
     observed = np.asarray(data_buffer.spectrum.counts, dtype=float)
 
+    selected, skipped = _skip_pixe_calibration(state, data_buffer)
+    if skipped and not selected:
+        print(skipped)
+        raise CommandError("go: nothing else is selected to vary")
+
     sample = to_sample(session.script, session.table, session.densities)
     inputs = FitInputs(
         sample=sample,
@@ -1240,9 +1405,10 @@ def cmd_go(session, args: ArgReader) -> None:
         calibration=data_buffer.calibration,
         measurement=data_buffer.measurement,
         pixe_h=tuple(session.pixe.h),
+        pixe_calibration=data_buffer.pixe.calibration if data_buffer.pixe is not None else None,
     )
-    plan = _pixe_plan(session, state, data_buffer, inputs)
-    varying = plan.varying if plan is not None else state.varying
+    plan = _pixe_plan(session, state, data_buffer, inputs, selected)
+    varying = plan.varying if plan is not None else selected
 
     def run(current: FitInputs) -> np.ndarray:
         return simulate(
@@ -1282,6 +1448,9 @@ def cmd_go(session, args: ArgReader) -> None:
             header_lines.append(
                 f"  {heads[stage.label]:{width}s} {', '.join(v.name for v in stage.varying)}"
             )
+    # Warnings go into the report too, so a .report says why a selection
+    # was left out or may be ill-determined.
+    header_lines += ([skipped] if skipped else []) + (plan.warnings if plan is not None else [])
     for line in header_lines:
         print(line)
     report_lines = list(header_lines)
@@ -1309,6 +1478,8 @@ def cmd_go(session, args: ArgReader) -> None:
 
     def values() -> np.ndarray:
         return np.array([v.parameter.get(inputs) for v in varying], dtype=float)
+
+    settle_floor = np.array([0.02 * (v.parameter.step or 0.0) for v in varying])
 
     # The last result of each stage; the uncertainties of every parameter,
     # from the last fit that varied it.
@@ -1359,8 +1530,13 @@ def cmd_go(session, args: ArgReader) -> None:
                 if len(stages) < 2:
                     break
                 after = values()
-                change = np.abs(after - before) / np.maximum(np.abs(after), 1e-12)
-                if np.all(change < ROUND_TOLERANCE):
+                # Relative, but with an absolute floor for a parameter with
+                # its own derivative step: a PIXE offset near 0 keV would
+                # otherwise never count as settled. 2 % of that step (0.01
+                # eV on the offset) is below anything the fit can resolve.
+                change = np.abs(after - before)
+                magnitude = np.maximum(np.abs(after), 1e-12)
+                if np.all(change < ROUND_TOLERANCE * magnitude + settle_floor):
                     break
                 if rounds == MAX_ROUNDS:
                     settled = False
@@ -1513,11 +1689,15 @@ _ENTRIES: list[tuple[str, int, object, str]] = [
     ("SLOPE", 5, _simple("kev/ch"),
      "vary the calibration slope, keV per channel [<min> <max>]"),
     ("KEV/CH", -4, _simple("kev/ch"), "synonym for SLOPE"),
-    ("OFFSET", 3, _simple("kev(0)"),
-     "vary the calibration energy offset (e.g. a sample-charging shift) [<min> <max>]"),
-    ("KEV(0)", -6, _simple("kev(0)"), "synonym for OFFSET"),
+    ("KEV(0)", 6, _simple("kev(0)"),
+     "vary the RBS calibration energy offset (e.g. a sample-charging shift) [<min> <max>]"),
+    ("OFFSET", -3, _simple("kev(0)"), "synonym for KEV(0)"),
     ("PIXH", 4, cmd_pixh,
      "vary PIXE's H for the shells of the PIXE-fitted elements' lines [<min> <max>]"),
+    ("PIXOFFSET", 4, cmd_pixoffset,
+     "vary the PIXE energy offset over the PIXWIN channels [<min> <max> keV]"),
+    ("PIXSLOPE", 4, cmd_pixslope,
+     "vary the PIXE gain over the PIXWIN channels [<min> <max> keV/ch]"),
     ("COMPARE", 0, cmd_compare, "plot the active buffer against the simulation"),
     ("CMP", -3, cmd_compare, "synonym for COMPARE"),
     ("EXPORTCMP", 7, cmd_exportcmp,
@@ -1531,6 +1711,6 @@ for _name, _minlen, _handler, _help in _ENTRIES:
 TABLE.note_synonym("HELP", "?")
 TABLE.note_synonym("RETURN", "QUIT", "Q")
 TABLE.note_synonym("SLOPE", "KEV/CH")
-TABLE.note_synonym("OFFSET", "KEV(0)")
+TABLE.note_synonym("KEV(0)", "OFFSET")
 TABLE.note_synonym("COMPARE", "CMP")
 TABLE.note_synonym("EXPORTCMP", "EC")

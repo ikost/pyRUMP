@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import io
 import re
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -60,10 +61,12 @@ def channel(energy_keV: float) -> int:
     return round((energy_keV - c.kev0) / c.kevch)
 
 
-def film(tmp_path, first: str, second: str, *, truth=1.0, start=2.0, dose=1.0, seed=3):
+def film(tmp_path, first: str, second: str, *, truth=1.0, start=2.0, dose=1.0, seed=3,
+         pixe_calibration=DEFAULT_CALIBRATION):
     """A ``first 1 second <truth>`` film on Si, measured in RBS and PIXE,
     loaded with the sample at ``second <start>``. ``dose`` scales both
-    measured spectra, as a charge reading that is off would."""
+    measured spectra, as a charge reading that is off would;
+    ``pixe_calibration`` is the PIXE spectrum's true calibration."""
     session = Session.create(str(DATA))
     buffer = Buffer(
         spectrum=Spectrum(counts=np.zeros(512), calibration=Calibration(kevch=4.0, npt=512)),
@@ -71,7 +74,7 @@ def film(tmp_path, first: str, second: str, *, truth=1.0, start=2.0, dose=1.0, s
         measurement=Measurement(omega_msr=2.0, charge_uC=10.0, fwhm_keV=15.0), name="film",
     )
     buffer.pixe = PixeData(spectrum=Spectrum(
-        counts=np.zeros(DEFAULT_CALIBRATION.npt), calibration=DEFAULT_CALIBRATION,
+        counts=np.zeros(pixe_calibration.npt), calibration=pixe_calibration,
     ))
     session.buffers.load(buffer, 1)
     session.buffers.active = 1
@@ -309,3 +312,159 @@ def test_pixe_in_pert_opens_the_pixe_prompt(tmp_path):
             execute_line(session, line, stack)
     assert stack == ["rump", "pixe"]
     assert [(w.low, w.high) for w in session.pert.pixe_windows] == [(786, 994)]
+
+
+# -- PIXOFFSET and PIXSLOPE: the PIXE spectrum's own calibration ----------------
+
+SI_K_WINDOW = f"pert pixwin {channel(1.6)} {channel(1.9)}"
+EMPTY_WINDOW = f"pert pixwin {channel(3.0)} {channel(3.5)}"
+
+
+def drifted(tmp_path, *, offset_eV=0.0, gain=1.0, truth=DEFAULT_CALIBRATION, start=0.25):
+    """A Ni-Fe (Fe 0.25) film whose PIXE spectrum was measured with the
+    ``truth`` calibration, loaded as if its header said otherwise: the offset
+    ``offset_eV`` lower and the gain ``gain`` times higher -- a calibration
+    that drifted between runs."""
+    session = film(tmp_path, "Ni", "Fe", truth=0.25, start=start, pixe_calibration=truth)
+    pixe = session.buffers.active_buffer.pixe
+    pixe.spectrum.calibration = replace(
+        truth, kev0=truth.kev0 - offset_eV / 1000, kevch=truth.kevch * gain,
+    )
+    return session
+
+
+@needs_data
+def test_pixoffset_recovers_a_drifted_pixe_offset(tmp_path):
+    """The header offset 25 eV off -- two and a half channels: PIXOFFSET over
+    the Fe and Ni K lines finds the true one, and writes it to this buffer's
+    PIXE spectrum only, not to PIXE CALIB's default or the RBS calibration."""
+    session = drifted(tmp_path, offset_eV=25.0)
+    rbs_before = session.buffers.active_buffer.calibration
+    default_before = session.pixe.calibration
+    output = run(session, FE_NI_WINDOW, "pert pixoffset", "pert go")
+    kev0, sigma = fitted(output, "pixoffset")
+    assert abs(kev0 - DEFAULT_CALIBRATION.kev0) < max(3 * sigma, 5e-4), (kev0, sigma)
+    buffer = session.buffers.active_buffer
+    assert buffer.pixe.calibration.kev0 == pytest.approx(kev0, abs=1e-6)
+    assert buffer.pixe.calibration.kevch == DEFAULT_CALIBRATION.kevch
+    assert buffer.calibration == rbs_before
+    assert session.pixe.calibration == default_before
+    assert re.search(r"PIXE, channels \d+-\d+: +pixoffset", output)
+    assert re.search(r"pixoffset +-?[\d.]+ keV +\+/- [\d.e-]+ keV", output)
+
+
+@needs_data
+def test_pixslope_and_pixoffset_recover_a_drifted_gain(tmp_path):
+    """The header gain 0.46 % high and its offset 10 eV off -- the RC43 header
+    error the PIXE manual describes. With windows on Si K and on the Fe/Ni K
+    lines, 5 keV apart, both come back."""
+    session = drifted(tmp_path, offset_eV=10.0, gain=1.0046)
+    output = run(session, SI_K_WINDOW, FE_NI_WINDOW, "pert pixoffset", "pert pixslope",
+                 "pert go")
+    assert "warning" not in output
+    kev0, sigma0 = fitted(output, "pixoffset")
+    kevch, sigma1 = fitted(output, "pixslope")
+    assert abs(kev0 - DEFAULT_CALIBRATION.kev0) < max(3 * sigma0, 1e-3), (kev0, sigma0)
+    assert abs(kevch - DEFAULT_CALIBRATION.kevch) < max(3 * sigma1, 2e-6), (kevch, sigma1)
+
+
+@needs_data
+def test_pixoffset_with_a_composition_from_pixe_and_an_offset_near_zero(tmp_path):
+    """The PIXE offset fitted beside Fe from PIXE and the thickness from RBS,
+    the true offset 0 keV: both come back, and GO settles -- a relative
+    criterion alone would never call a value near zero settled."""
+    truth = replace(DEFAULT_CALIBRATION, kev0=0.0)
+    session = drifted(tmp_path, offset_eV=-20.0, truth=truth, start=0.6)
+    output = run(session, "pert window 300 420", "pert thick 1", FE_NI_WINDOW,
+                 "pert composition 1 Fe pixe", "pert pixoffset", "pert go")
+    fe, sigma = fitted(output, "layer 1 composition Fe")
+    kev0, sigma0 = fitted(output, "pixoffset")
+    assert abs(fe - 0.25) < 3 * sigma, (fe, sigma)
+    assert abs(kev0) < max(3 * sigma0, 5e-4), (kev0, sigma0)
+    assert "converged" in output and "did not settle" not in output
+
+
+@needs_data
+def test_pixslope_with_pixoffset_over_one_peak_warns(tmp_path):
+    """Over Si K alone the offset and the gain trade off: GO says so."""
+    session = drifted(tmp_path)
+    output = run(session, SI_K_WINDOW, "pert pixoffset", "pert pixslope", "pert go")
+    assert "PIXOFFSET and PIXSLOPE together need PIXE lines far apart" in output
+
+
+@needs_data
+def test_pixoffset_is_noted_without_pixwin_and_left_out_by_go(tmp_path):
+    """Meant for ~/.pyrumprc, so selecting it before any PIXWIN only notes
+    that it needs one, and an RBS fit without PIXE windows runs without it."""
+    session = drifted(tmp_path, offset_eV=25.0)
+    before = session.buffers.active_buffer.pixe.calibration
+    output = run(session, "pert pixoffset")
+    assert "note: PIXOFFSET is fitted over the PIXWIN channels" in output
+    output = run(session, "pert window 300 420", "pert thick 1", "pert go")
+    assert "warning: PIXOFFSET not varied: no PIXWIN channels are set" in output
+    assert "layer 1 thickness" in output
+    assert session.buffers.active_buffer.pixe.calibration == before
+
+
+@needs_data
+def test_pixoffset_is_left_out_without_a_pixe_spectrum(tmp_path):
+    session = drifted(tmp_path)
+    session.buffers.active_buffer.pixe = None
+    output = run(session, FE_NI_WINDOW, "pert pixslope", "pert window 300 420",
+                 "pert thick 1", "pert go")
+    assert "warning: PIXSLOPE not varied: the active buffer has no PIXE spectrum" in output
+
+
+@needs_data
+def test_pixoffset_alone_without_pixwin_leaves_nothing_to_vary(tmp_path):
+    session = drifted(tmp_path)
+    with pytest.raises(CommandError, match="nothing else is selected"):
+        run(session, "pert pixoffset", "pert go")
+
+
+@needs_data
+def test_pixoffset_over_windows_without_lines_is_refused(tmp_path):
+    session = drifted(tmp_path)
+    with pytest.raises(CommandError, match="no simulated line falls in the PIXE windows"):
+        run(session, EMPTY_WINDOW, "pert pixoffset", "pert go")
+
+
+@needs_data
+def test_pixe_calibration_survives_get_and_clear(tmp_path):
+    """A startup file's PIXOFFSET/PIXSLOPE outlive PERT GET of a setup that
+    doesn't mention them, and CLEAR; CLEAR <n> removes one."""
+    session = drifted(tmp_path)
+    run(session, "pert pixoffset -0.1 0.1", "pert pixslope")
+    (tmp_path / "usual.pert").write_text("window 300 420\nthickness 1\n")
+    run(session, f"pert get {tmp_path / 'usual'}")
+    assert [(v.name, v.bounds) for v in session.pert.varying] == [
+        ("pixoffset", (-0.1, 0.1)), ("pixslope", None), ("layer 1 thickness", None),
+    ]
+    assert "kept pixoffset, pixslope" in run(session, "pert clear")
+    assert [v.name for v in session.pert.varying] == ["pixoffset", "pixslope"]
+    run(session, "pert clear 1")
+    assert [v.name for v in session.pert.varying] == ["pixslope"]
+
+
+@needs_data
+def test_pixe_calibration_round_trips_through_a_pert_file(tmp_path):
+    session = drifted(tmp_path)
+    run(session, FE_NI_WINDOW, "pert pixoffset -0.1 0.1", "pert pixslope",
+        f"pert save {tmp_path / 'setup'}")
+    text = (tmp_path / "setup.pert").read_text().splitlines()
+    assert "pixoffset -0.1 0.1" in text and "pixslope" in text
+    output = run(session, "pert parms")
+    assert re.search(r"\[1\] pixoffset +PIXE  bounds -0.1-0.1 keV", output)
+    assert re.search(r"\[2\] pixslope +PIXE", output)
+
+
+@needs_data
+def test_kev0_is_the_rbs_offset_and_offset_its_synonym(tmp_path):
+    """KEV(0) is listed, OFFSET is its synonym; both vary the RBS offset,
+    not the PIXE one, and save as kev(0)."""
+    session = drifted(tmp_path)
+    listing = run(session, "pert help")
+    assert "KEV(0) / OFFSET" in listing
+    assert "PIXOffset" in listing and "PIXSlope" in listing
+    run(session, "pert offset")
+    assert [(v.name, v.spectrum) for v in session.pert.varying] == [("kev(0)", "rbs")]
