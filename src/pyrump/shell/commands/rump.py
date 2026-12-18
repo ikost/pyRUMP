@@ -1406,6 +1406,22 @@ def cmd_labels(session, args: ArgReader) -> None:
     print(f"labels {'on' if session.plot.labels else 'off'}")
 
 
+def cmd_markers(session, args: ArgReader) -> None:
+    """``MARKERS [ON|OFF]`` -- mark the surface edge of every element in the
+    SIM sample on the RBS plot, where ELEMENT would put it, the way the PIXE
+    window's MARKERS labels the sample's X-ray lines. They follow the sample
+    and stay through every redraw until MARKERS OFF. Off by default."""
+    token = args.optional()
+    args.done()
+    if token is not None:
+        if token.lower() not in ("on", "off"):
+            raise CommandError("MARKERS: expected ON or OFF")
+        session.plot.markers = token.lower() == "on"
+    if session.traces:
+        plotting.draw(session)
+    print(f"markers {'on' if session.plot.markers else 'off'}")
+
+
 def cmd_structlabel(session, args: ArgReader) -> None:
     """``STRUCTLABEL [off]`` -- show the SIM sample's layer structure instead
     of the literal "SIM" in the simulation's legend entry -- everywhere
@@ -1694,7 +1710,8 @@ def cmd_element(session, args: ArgReader) -> None:
     ``RbsQueryElement``/``RbsKappa`` per element (anlytc.c:208-254), each edge
     then ticked onto the plot if one is showing (see
     :func:`~pyrump.shell.plotting.mark_element`). RUMP's optional
-    cursor-driven marker height is dropped; the ticks sit on the axis.
+    cursor-driven marker height is dropped; the ticks hang from the top
+    edge, styled like MARKERS' and the PIXE window's line markers.
 
     With PIXE on, each element's main X-ray lines follow, with their energy
     and PIXE channel, and are marked on the PIXE plot too (see
@@ -1729,10 +1746,8 @@ def cmd_element(session, args: ArgReader) -> None:
             f"  Channel={result.channel:8.3f}"
         )
         _print_xray_lines(session, buffer, result.z)
-        # anlytc.c:243-247: an isotope is labelled ^{A}X, a natural element by symbol.
-        label = (f"$^{{{result.mass_number}}}${result.symbol}"
-                 if result.mass_number else result.symbol)
-        marks.append((result.energy_keV, result.channel, label))
+        marks.append((result.energy_keV, result.channel,
+                      plotting.edge_label(result.symbol, result.mass_number)))
     if marks:
         plotting.mark_element(session, marks)
     if xray_elements:
@@ -2241,6 +2256,7 @@ _ENTRIES: list[tuple[str, int, object, str]] = [
      "plot yield in normalized units"),
     ("RAW", 2, _flag("normalized", False, "yield is raw"), "plot raw yield"),
     ("LABELS", 2, cmd_labels, "label the axes (LABELS OFF to suppress)"),
+    ("MARKERS", 3, cmd_markers, "mark the SIM sample's surface edges: ON or OFF"),
     ("STRUCTLABEL", 4, cmd_structlabel,
      "show the sample's layer structure as the simulation's legend text (STRUCTLABEL OFF for \"SIM\")"),
     ("COMPFRAC", 4, cmd_compfrac,

@@ -28,7 +28,7 @@ import numpy as np
 from .. import __version__
 from ..model.detector import yield_normalisation
 from ..model.spectrum import Spectrum
-from . import terminal_focus
+from . import markers, terminal_focus
 from .dispatch import CommandError
 
 #: Colour cycle for overlaid spectra. The first is RUMP's white-on-black data
@@ -254,12 +254,17 @@ def _shade_rbs(session, axes, calibration) -> None:
         shade_windows(axes, [(norm.low, norm.high)], x_of, NORM_TONE)
 
 
-def draw(session) -> None:
-    """Render every trace according to the current :class:`PlotState`."""
+def draw(session, *, edges=(), follow_pixe: bool = True) -> None:
+    """Render every trace according to the current :class:`PlotState`.
+
+    ``edges``, ``(energy_keV, channel, label)``, are marked as well as the
+    SIM sample's (MARKERS) -- ELEMENT's (:func:`mark_element`).
+    ``follow_pixe`` shows the same buffers in the PIXE window afterwards.
+    """
     if not session.traces:
         raise CommandError("nothing to plot yet")
     if is_comparison(session):
-        _draw_comparison(session)
+        _draw_comparison(session, edges=edges, follow_pixe=follow_pixe)
         return
 
     figure, ax = figure_for(session)
@@ -300,8 +305,10 @@ def draw(session) -> None:
         ax.legend(frameon=False, fontsize="small")
 
     figure.tight_layout()
+    _mark_edges(session, ax, edges)
     show(figure)
-    _refresh_pixe(session)
+    if follow_pixe:
+        _refresh_pixe(session)
 
 
 def _refresh_pixe(session) -> None:
@@ -441,7 +448,7 @@ def goodness_of_fit(
     return text
 
 
-def _draw_comparison(session) -> None:
+def _draw_comparison(session, *, edges=(), follow_pixe: bool = True) -> None:
     """COMPARE's data and simulation with residuals, plus any OVERLAY/SPLOT
     curves added since, in the top panel.
 
@@ -485,9 +492,11 @@ def _draw_comparison(session) -> None:
         top.set_ylabel("Yield (counts/msr/uC)")
     _apply_scale(top, state)
     _apply_limits(top, state)
+    _mark_edges(session, top, edges)
     session.figure = figure
     show(figure)
-    _refresh_pixe(session)
+    if follow_pixe:
+        _refresh_pixe(session)
 
 
 def _interactive(canvas) -> bool:
@@ -616,46 +625,94 @@ def mark_whatisit(session, candidates, target_keV) -> bool:
 
 
 def mark_element(session, marks) -> bool:
-    """Tick ELEMENT's surface edges along the plot's bottom edge.
+    """Mark ELEMENT's surface edges on the RBS plot, if one is showing.
 
-    ``RbsMark(MK_TKL, ...)`` (anlytc.c:250): one solid tick per element at its
-    predicted edge, labelled with the symbol, shaped like
-    :func:`mark_whatisit`'s best match but taller and in crimson, the colour
-    of the PIXE window's X-ray line markers -- WHATISIT's guesses stay dark,
-    so the two are told apart. ``marks`` is a sequence of
-    ``(energy_keV, channel, label)``. Ticks alternate between two heights in
-    order along the axis, whatever order the elements were typed in, so
-    labels of close edges don't print on top of each other. The
+    ``RbsMark(MK_TKL, ...)`` (anlytc.c:250): one tick per element at its
+    predicted edge, labelled with the symbol -- here in the PIXE window's
+    style (:mod:`~pyrump.shell.markers`): thin crimson ticks hanging from
+    the top edge, as MARKERS draws the SIM sample's edges, so the two read
+    alike. ``marks`` is a sequence of ``(energy_keV, channel, label)``. The
     C's optional marker height (a typed value or a cursor pick) is not
-    carried over: the ticks always sit on the axis.
+    carried over.
 
+    The plot is redrawn with the edges added, so they last until it is next
+    drawn, and anything else marked on it since (WHATISIT, MATRIX) goes.
     Draws nothing, silently, when there is no active PLOT/OVERLAY/COMPARE
     (anlytc.c:250's ``if (PlotSystem...)``), and skips any edge outside the
     current x range. Returns whether a plot was there to mark. On a COMPARE
-    the ticks go on its top panel.
+    the edges go on its top panel.
     """
     if not session.traces:
         return False
     require_matplotlib()
-    figure, ax = main_axes(session)
-    trans = ax.get_xaxis_transform()
-    low, high = ax.get_xlim()
-    xs = sorted(
-        (energy_keV if session.plot.energy_axis else channel, label)
-        for energy_keV, channel, label in marks
-    )
-    visible = [(x, label) for x, label in xs if low <= x <= high]
-    for row, (x, label) in enumerate(visible):
-        y = 0.08 + 0.06 * (row % 2)
-        ax.plot([x, x], [0.0, y], transform=trans, clip_on=False, color="crimson", lw=1.4)
-        ax.annotate(
-            label, (x, y), xycoords=trans,
-            xytext=(0, 3), textcoords="offset points",
-            ha="center", va="bottom", fontsize="small", fontweight="bold",
-            color="crimson",
-        )
-    show(figure)
+    draw(session, edges=list(marks), follow_pixe=False)
     return True
+
+
+def edge_label(symbol: str, mass_number: int) -> str:
+    """An edge marker's label: ``^{A}X`` for an isotope, the symbol for a
+    natural element (anlytc.c:243-247)."""
+    return f"$^{{{mass_number}}}${symbol}" if mass_number else symbol
+
+
+def sample_edges(session, buffer) -> list[tuple[float, float, str]]:
+    """``(energy_keV, channel, label)`` of the surface edge of every element
+    and isotope in the SIM sample, for ``buffer``'s beam, geometry and
+    calibration -- ELEMENT's numbers. RBS absorber layers (foils in front
+    of the detector, which the beam never reaches) are left out, and so is
+    anything that can't backscatter the beam (lighter than the ion at a
+    backward angle). Buried elements are marked at their surface position
+    too, as ELEMENT marks them."""
+    from ..analysis.elements import kappa, resolve_element
+
+    script = session.script
+    seen: set[tuple[int, int]] = set()
+    edges: list[tuple[float, float, str]] = []
+    for layer in script.layers[script.absorber_layers:]:
+        for name in (*layer.composition, *layer.species):
+            try:
+                element, mass, mass_number = resolve_element(session.table, name)
+            except (KeyError, ValueError):
+                continue
+            if (element.z, mass_number) in seen:
+                continue
+            seen.add((element.z, mass_number))
+            k = kappa(buffer.beam.mass, mass, buffer.geometry.scattering_angle)
+            if k == 0.0:
+                continue
+            energy_keV = k * buffer.beam.e0_MeV * 1000.0
+            channel = float(buffer.calibration.channel_of(energy_keV))
+            edges.append((energy_keV, channel, edge_label(element.symbol, mass_number)))
+    return edges
+
+
+def _mark_edges(session, ax, extra) -> None:
+    """The SIM sample's surface edges (with MARKERS ON) and ``extra``
+    (ELEMENT's) as markers hanging from the top of ``ax``, in energy or
+    channels to match the x axis. Edges too close to tell apart share one
+    label ("Mn / Fe"); the y axis is raised, unless COUNTS fixes it, so the
+    spectrum stays clear of the labels."""
+    state = session.plot
+    edges = sample_edges(session, session.traces[0].buffer) if state.markers else []
+    edges += list(extra)
+    if not edges:
+        return
+    low, high = sorted(ax.get_xlim())
+    found = sorted(
+        (energy_keV if state.energy_axis else channel, label, "")
+        for energy_keV, channel, label in edges
+    )
+    found = [mark for mark in found if low <= mark[0] <= high]
+    if not found:
+        return
+    # Pin the axes first: the markers must not move them.
+    ax.set_xlim(ax.get_xlim())
+    ax.set_ylim(ax.get_ylim())
+    if state.yhigh is None:
+        peak = markers.visible_peak(ax)
+        if peak is not None:
+            markers.make_headroom(ax, peak, state.yscale)
+    markers.draw(ax, markers.merged(found, markers.MERGE_WIDTHS * markers.label_width(ax)))
 
 
 def mark_matrix(session, buffer, energy_keV: float, channel: float, height: float, symbol: str) -> bool:

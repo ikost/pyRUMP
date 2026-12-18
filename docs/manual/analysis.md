@@ -27,10 +27,12 @@ usage: ELEMENT el [el ...]
 ```
 
 Prints the expected K, energy and channel of each element's surface edge.
-If a plot is showing, each edge is also ticked along the bottom of the plot
-and labelled with its symbol (`^{A}X` for an isotope such as `28Si`), the
-same kind of marker WHATISIT draws, so peaks can be labelled on the figure.
-Edges outside the current region are skipped.
+If a plot is showing, each edge is also marked on it and labelled with its
+symbol (`^{A}X` for an isotope such as `28Si`), so peaks can be labelled on
+the figure. The markers are the ones [`MARKERS`](plotting.md#markers)
+draws for the whole SIM sample: thin crimson ticks hanging from the top
+edge. Edges outside the current region are skipped, and they last until
+the plot is next drawn.
 
 With [PIXE](pixe.md) on, each element's main X-ray lines follow its RBS
 line: their energy, and their channel as the PIXE plot's channel axis

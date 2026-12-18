@@ -706,8 +706,116 @@ def test_element_ticks_each_edge_on_an_existing_plot(session):
     run(session, "plot 2", "element Si Au")
     ax = session.figure.axes[0]
     assert {text.get_text() for text in ax.texts} >= {"Si", "Au"}
-    ticks = [line for line in ax.lines if len(line.get_xdata()) == 2]
-    assert len(ticks) == 2
+    assert len(_edge_ticks(ax)) == 2
+
+
+def _edge_ticks(ax) -> list:
+    """The edge markers' lines: tick and leader, hanging from the top."""
+    return [line for line in ax.lines
+            if len(line.get_xdata()) == 3 and line.get_color() == "crimson"]
+
+
+def _wide_plot(session, sample_text: str, tmp_path, *commands: str):
+    """A 0-3200 keV buffer plotted, with the SIM sample ``sample_text``."""
+    wide = make_buffer(channels=64)
+    wide.spectrum.calibration = Calibration(kevch=50.0, npt=64)
+    session.buffers.load(wide, 2)
+    sample = tmp_path / "markers.lcm"
+    sample.write_text("Sim Reset\n" + sample_text + "Maxpth 200\n")
+    run(session, f"sim get {sample}", "plot 2", *commands)
+    return session.figure.axes[0]
+
+
+_AU_ON_SIO2 = ("Layer 1\n Thick 200 A\n Composition Au 1 /\n"
+               "Next\n Thick 500 A\n Composition Si 1 O 2 /\n")
+
+
+@needs_data
+def test_markers_are_off_by_default(session, tmp_path):
+    ax = _wide_plot(session, _AU_ON_SIO2, tmp_path)
+    assert not _edge_ticks(ax)
+    assert "Markers    off" in session.plot.describe()
+
+
+@needs_data
+def test_markers_mark_every_sim_element_at_its_surface_edge(session, tmp_path):
+    from pyrump.shell import plotting
+
+    ax = _wide_plot(session, _AU_ON_SIO2, tmp_path, "markers on")
+    assert {text.get_text() for text in ax.texts} >= {"Au", "Si", "O"}
+    ticks = _edge_ticks(ax)
+    assert len(ticks) == 3
+    # Each tick sits at ELEMENT's channel, the buried Si and O's too.
+    expected = sorted(channel for _, channel, _ in
+                      plotting.sample_edges(session, session.buffers.get(2)))
+    assert sorted(line.get_xdata()[0] for line in ticks) == pytest.approx(expected)
+    assert "Markers    on" in session.plot.describe()
+
+
+@needs_data
+def test_markers_follow_the_energy_axis_and_survive_a_redraw(session, tmp_path):
+    from pyrump.shell import plotting
+
+    _wide_plot(session, _AU_ON_SIO2, tmp_path, "markers on", "energy", "region 10 60")
+    ax = session.figure.axes[0]
+    expected = sorted(energy for energy, _, _ in
+                      plotting.sample_edges(session, session.buffers.get(2)))
+    assert sorted(line.get_xdata()[0] for line in _edge_ticks(ax)) == pytest.approx(expected)
+
+
+@needs_data
+def test_markers_raise_the_y_axis_clear_of_the_labels(session, tmp_path):
+    ax = _wide_plot(session, _AU_ON_SIO2, tmp_path)
+    plain_top = ax.get_ylim()[1]
+    run(session, "markers on")
+    assert session.figure.axes[0].get_ylim()[1] > plain_top
+
+
+@needs_data
+def test_markers_off_removes_them(session, tmp_path):
+    _wide_plot(session, _AU_ON_SIO2, tmp_path, "markers on", "markers off")
+    assert not _edge_ticks(session.figure.axes[0])
+    with pytest.raises(CommandError, match="ON or OFF"):
+        run(session, "markers all")
+
+
+@needs_data
+def test_markers_merge_edges_too_close_to_tell_apart(session, tmp_path):
+    ax = _wide_plot(session, "Layer 1\n Thick 200 A\n Composition Mn 1 Fe 1 /\n",
+                    tmp_path, "markers on")
+    assert "Mn / Fe" in {text.get_text() for text in ax.texts}
+    assert len(_edge_ticks(ax)) == 1
+
+
+@needs_data
+def test_element_with_markers_on_does_not_label_an_edge_twice(session, tmp_path):
+    _wide_plot(session, _AU_ON_SIO2, tmp_path, "markers on", "element Au")
+    ax = session.figure.axes[0]
+    assert [text.get_text() for text in ax.texts].count("Au") == 1
+
+
+@needs_data
+def test_markers_label_an_isotope_and_skip_absorbers(session, tmp_path):
+    ax = _wide_plot(
+        session,
+        "Layer 1\n Thick 1000 A\n Composition Al 1 /\n"
+        "Next\n Thick 500 A\n Composition Si29 1 /\nAbsorber 1\n",
+        tmp_path, "markers on",
+    )
+    labels = {text.get_text() for text in ax.texts}
+    assert "$^{29}$Si" in labels
+    assert "Al" not in labels
+
+
+@needs_data
+def test_markers_go_on_a_comparisons_top_panel(session, tmp_path):
+    sample = tmp_path / "compare_markers.lcm"
+    sample.write_text("Sim Reset\nLayer 1\n Thick 500 /cm2\n Composition Si 1 /\nMaxpth 200\n")
+    session.buffers.active_buffer.spectrum.calibration = Calibration(kevch=50.0, npt=64)
+    run(session, f"sim get {sample}", "markers on", "compare")
+    top = session.figure.axes[0]
+    assert "Si" in {text.get_text() for text in top.texts}
+    assert len(_edge_ticks(top)) == 1
 
 
 @needs_data

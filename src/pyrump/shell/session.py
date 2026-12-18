@@ -389,7 +389,8 @@ class PlotState:
     structure_labels: bool = False
     composition_fraction: bool = False
     forcex: bool = False
-    autoids: bool = False
+    #: MARKERS: mark the surface edge of every element in the SIM sample.
+    markers: bool = False
 
     def region(self, n_channels: int) -> tuple[int, int]:
         """The channel range to draw, defaulting to the whole spectrum."""
@@ -420,6 +421,7 @@ class PlotState:
                 f"  Labels     {'on' if self.labels else 'off'}",
                 f"  Struct     {'on' if self.structure_labels else 'off'}",
                 f"  CompFrac   {'on' if self.composition_fraction else 'off'}",
+                f"  Markers    {'on' if self.markers else 'off'}",
             ]
         )
 

@@ -239,6 +239,7 @@ def _view_lines(session) -> list[str]:
         "LABELS" if plot.labels else "LABELS OFF",
         "STRUCTLABEL" if plot.structure_labels else "STRUCTLABEL OFF",
         "COMPFRAC" if plot.composition_fraction else "COMPFRAC OFF",
+        "MARKERS ON" if plot.markers else "MARKERS OFF",
     ]
     if session.pert is not None and not session.pert.highlight:
         lines.append("PERT HIGHLIGHT OFF")

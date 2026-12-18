@@ -419,10 +419,10 @@ def test_markers_skip_rbs_absorber_layers(empty_session):
 
 
 def test_crowded_labels_spread_apart_but_keep_their_order():
-    from pyrump.shell.pixe_plotting import _spread
+    from pyrump.shell.markers import spread
 
     wanted = [2.0, 2.01, 2.02, 5.0, 9.99]
-    positions = _spread(wanted, 0.1, 0.0, 10.0)
+    positions = spread(wanted, 0.1, 0.0, 10.0)
     assert positions == sorted(positions)
     assert all(b - a >= 0.1 - 1e-12 for a, b in zip(positions, positions[1:]))
     assert positions[3] == 5.0  # an uncrowded label stays where its line is

@@ -173,6 +173,27 @@ stoichiometry, in both `STRUCTLABEL` and SIM/PERT `SHOW`. `SHOW` in MODE
 ATOMS is the exception: it keeps each element's 10¹⁵ at/cm², with the
 fractions in brackets.
 
+#### `MARKERS` `[new]`
+
+```
+usage: MARKERS [ON|OFF]
+```
+
+Marks the surface edge of every element in the `SIM` sample on the RBS
+plot, at the energy and channel [`ELEMENT`](analysis.md#element) gives:
+a thin crimson tick hanging from the top edge, led to a vertical label,
+the same markers as the PIXE window's X-ray lines. An isotope is labelled
+`^{A}X`. Edges too close to tell apart share one label (`Mn / Fe`), and the
+yield axis is raised so the spectrum stays below the labels, unless
+`COUNTS` fixes it. Buried elements are marked at their surface position
+too, as `ELEMENT` marks them, so their signal sits to the left of the
+marker. RBS absorber layers are left out.
+
+The markers follow the sample and stay through every redraw (`REGION`,
+`ENERGY`, `COMPARE`, a fit) until `MARKERS OFF`. On a `COMPARE` they go on
+the top panel. Off by default; `PARMS` shows the setting. Without an
+argument, `MARKERS` reports it.
+
 #### `ENERGY` `[new]`
 
 ```
