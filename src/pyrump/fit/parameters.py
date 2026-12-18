@@ -119,6 +119,33 @@ def composition(layer: int, element: int) -> Parameter:
     return Parameter(f"composition[{layer},{element}]", get, set_, lower=0.0, scale=1.0)
 
 
+def species(layer: int, element: int) -> Parameter:
+    """One element's coefficient in a layer's species: the composition the
+    layer's depth-profile equation blends toward.
+
+    Not :func:`composition`, which is the *matrix* the equation blends away
+    from. Like the matrix, a species row is normalised before it is used
+    (:func:`pyrump.profiles.equations.mix_composition`), so only the ratios
+    between a layer's species elements count, and only in a layer with an
+    equation.
+    """
+
+    def get(inp: FitInputs) -> float:
+        rows = inp.sample.species
+        return float(rows[layer][element]) if rows is not None else 0.0
+
+    def set_(inp: FitInputs, value: float) -> None:
+        current = inp.sample.species
+        if current is None:
+            width = len(inp.sample.compositions[0])
+            current = [[0.0] * width for _ in inp.sample.compositions]
+        rows = [list(r) for r in current]
+        rows[layer][element] = value
+        inp.sample.species = rows
+
+    return Parameter(f"species[{layer},{element}]", get, set_, lower=0.0, scale=1.0)
+
+
 def atoms(layer: int, element: int) -> Parameter:
     """One element's own areal density, 1e15 at/cm^2, other elements fixed.
 

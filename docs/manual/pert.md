@@ -483,12 +483,26 @@ PERT Command: atoms 2 Mn
 usage: SPECIES <layer> <element> [PIXE|RBS] [<min> <max>]
 ```
 
-Varies one element of a layer's [`SPECIES`](sim.md#species). The element
-must already be declared there. `PIXE` fits it to the PIXE spectrum.
+Varies one element of a layer's [`SPECIES`](sim.md#species): the composition
+the layer's [`EQUATION`](sim.md#equation) blends toward, not the
+`COMPOSITION` it blends away from. The element must already be declared
+there. `PIXE` fits it to the PIXE spectrum.
+
+The species is normalised before it is used, like a `COMPOSITION` in
+`MODE COMP`, so only the ratios between its elements count. `GO` therefore
+refuses a selection no fit could move:
+
+* a layer with no `EQUATION`, whose species is never used;
+* every species element of a layer at once, including the only one. To fit
+  how much of a one-element species there is, vary the `EQUATION`'s
+  parameters instead.
 
 ```
 PERT Command: species 2 Au
 ```
+
+Before 2.1.1, `SPECIES` varied the element in the layer's `COMPOSITION` and
+wrote the result into its species.
 
 #### `EQUATION`
 

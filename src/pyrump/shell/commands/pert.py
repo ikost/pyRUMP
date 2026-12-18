@@ -41,6 +41,7 @@ from ...fit.parameters import (
     pixe_slope,
     thickness,
 )
+from ...fit.parameters import species as species_parameter
 from ...fit.uncertainty import STRONG_CORRELATION, Spectrum, analyse, propagate
 from ...fit.windows import MAX_ERROR_WINDOWS, Window, WindowSet
 from ...script.lcm import thickness_label, thickness_mode_views, to_sample
@@ -457,7 +458,7 @@ def cmd_species(session, args: ArgReader) -> None:
     args.done()
     index = _element_index(session, symbol)
     canonical = _layer_element(session, layer, symbol, "species")
-    param = composition(layer, index)
+    param = species_parameter(layer, index)
     if bound is not None:
         param = replace(param, lower=bound[0], upper=bound[1])
     _add(
@@ -1523,6 +1524,32 @@ def cmd_correlations(session, args: ArgReader) -> None:
         print(f"  {i + 1:2d}  {name:{width}s}" + "".join(cells) + tail)
 
 
+def _check_species(session, varying: list[Vary]) -> None:
+    """Refuse SPECIES selections no fit could move: on a layer without an
+    EQUATION, whose species is never used, or every species element of a
+    layer at once -- the species row is normalised, so only ratios count,
+    and a single-element species has none."""
+    by_layer: dict[int, set[str]] = {}
+    for v in varying:
+        if v.kind == "species":
+            by_layer.setdefault(v.layer, set()).add(v.symbol)
+    for layer, fitted in sorted(by_layer.items()):
+        layer_obj = session.script.layers[layer]
+        names = ", ".join(sorted(fitted))
+        if layer_obj.profile is None:
+            raise CommandError(
+                f"go: SPECIES {names} in layer {layer + 1}, but the layer has no EQUATION, "
+                "so its species is not used -- give it one in SIM, or CLEAR the selection"
+            )
+        present = {symbol for symbol, amount in layer_obj.species.items() if amount}
+        if present <= fitted:
+            raise CommandError(
+                f"go: every species element of layer {layer + 1} is varied, but only their "
+                "ratios count -- leave one of them unvaried (a one-element species has no "
+                "ratio to fit: vary the EQUATION instead)"
+            )
+
+
 def cmd_go(session, args: ArgReader) -> None:
     args.done()
     from ...fit.lm import fit
@@ -1540,6 +1567,7 @@ def cmd_go(session, args: ArgReader) -> None:
         )
     if not session.script.layers:
         raise CommandError("no sample described: use SIM to build one")
+    _check_species(session, state.varying)
 
     data_buffer = session.buffers.require_active()
     observed = np.asarray(data_buffer.spectrum.counts, dtype=float)
