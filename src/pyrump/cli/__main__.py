@@ -208,13 +208,27 @@ def command_fit(args) -> int:
 
     result = fit(run, observed, inputs, parameters, windows=windows)
 
-    print(f"reduced chi-square {result.reduced_chi_square:.4f} on {result.dof} dof")
+    g = result.goodness
+    print(f"reduced chi-square {g.reduced:.4f} on {g.dof} dof   p {g.p_value:.3g}")
+    runs = (f"residual runs {g.runs}, {g.runs_expected:.0f} if random (z {g.runs_z:+.1f})"
+            if np.isfinite(g.runs_z) else "residual runs: every residual has the same sign")
+    print(f"R-factor {100 * g.r_factor:.2f} %   {runs}")
     print(f"{result.n_evaluations} evaluations, {result.message}")
     if result.n_invalid:
         print(f"warning: {result.n_invalid} windowed channels had zero predicted counts")
+    note = "uncertainties: 1 sigma, statistical only"
+    if result.uncertainty_scale > 1.0:
+        note += f"; x{result.uncertainty_scale:.2f} for chi-square/dof > 1"
+    print(note)
     for name, value in result.parameters.items():
         sigma = result.uncertainties.get(name)
-        print(f"  {name:24s} {value:14.5g}" + (f"  +/- {sigma:.5g}" if sigma else ""))
+        if sigma is not None:
+            tail = f"  +/- {sigma:.5g}"
+        elif name in result.at_bound:
+            tail = "  (at bound)"
+        else:
+            tail = "  (no uncertainty: not constrained by the data)"
+        print(f"  {name:24s} {value:14.5g}{tail}")
     return 0
 
 

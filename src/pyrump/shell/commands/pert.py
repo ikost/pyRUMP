@@ -41,6 +41,7 @@ from ...fit.parameters import (
     pixe_slope,
     thickness,
 )
+from ...fit.uncertainty import STRONG_CORRELATION, Spectrum, analyse, propagate
 from ...fit.windows import MAX_ERROR_WINDOWS, Window, WindowSet
 from ...script.lcm import thickness_label, thickness_mode_views, to_sample
 from ..dispatch import ArgReader, CommandError, CommandTable
@@ -194,6 +195,10 @@ class PertState:
     autosnap: bool = False
     #: HIGHLIGHT: shade the windows on the plots (on by default).
     highlight: bool = True
+    #: The last GO's parameter names, correlation matrix and why a parameter
+    #: has no uncertainty (:class:`~pyrump.fit.uncertainty.Uncertainties`),
+    #: for CORRELATIONS.
+    last_errors: tuple | None = None
 
     def describe(self, script=None, session=None) -> str:
         lines = [f"  mode        {'multiple' if self.multi else 'single'} variable"]
@@ -1371,6 +1376,153 @@ def _channels(windows: list[Window]) -> str:
     return ", ".join(f"{w.low}-{w.high}" for w in windows) or "all channels"
 
 
+#: The label of the RBS+PIXE line in GO's report.
+_BOTH = "both"
+
+
+def _format_p(p: float) -> str:
+    """A p-value: three decimals, or in powers of ten once that small."""
+    if p >= 1e-3:
+        return f"{p:.3f}"
+    if p > 0:
+        return f"{p:.1e}"
+    return "< 1e-300"
+
+
+def _goodness_lines(goodness, indent: str, shown: list[Window]) -> list[str]:
+    """The lines under a spectrum's chi-square: R-factor, runs and, with
+    several error windows, chi-square per channel in each. ``shown`` are the
+    windows as the user typed them -- the PIXE ones are numbered as the .PIX
+    file numbers its channels, not from the spectrum's first channel as the
+    fit holds them."""
+    if np.isfinite(goodness.runs_z):
+        runs = (
+            f"residual runs {goodness.runs}, {goodness.runs_expected:.0f} if random "
+            f"(z {goodness.runs_z:+.1f})"
+        )
+    else:
+        runs = "residual runs: every residual has the same sign"
+    lines = [f"  {indent}R-factor {100 * goodness.r_factor:.2f} %   {runs}"]
+    if len(goodness.windows) > 1:
+        lines.append(
+            f"  {indent}chi-square per channel: "
+            + ", ".join(
+                f"{label.low}-{label.high} {w.per_channel:.3f}"
+                for label, w in zip(shown, goodness.windows)
+            )
+        )
+    return lines
+
+
+def _uncertainty_note(stages, errors) -> str:
+    """What the +/- mean: one sigma, counting statistics only, and how much
+    each spectrum's misfit inflated them."""
+    note = "\n  uncertainties: 1 sigma, statistical only"
+    inflated = [
+        (stage.label, goodness.scale)
+        for stage, goodness in zip(stages, errors.goodness)
+        if goodness.scale > 1.0
+    ]
+    if inflated:
+        factors = ", ".join(
+            f"x{scale:.2f}{f' {label}' if label else ''}" for label, scale in inflated
+        )
+        note += f"; {factors} for chi-square/dof > 1"
+    return note
+
+
+def _value_sigma(value: float, sigma: float) -> str:
+    """``value +/- sigma``, both to the second significant figure of sigma;
+    just the value, to four figures, when it has no uncertainty."""
+    if not np.isfinite(sigma) or sigma <= 0:
+        return f"{value:.4g}"
+    decimals = max(0, 1 - int(np.floor(np.log10(sigma))))
+    return f"{value:.{decimals}f} +/- {sigma:.{decimals}f}"
+
+
+def _layer_lines(session, varying, errors, parameters, inputs) -> list[str]:
+    """Each element's share and areal density, with propagated uncertainties,
+    for every layer whose thickness or composition GO varied.
+
+    A COMPOSITION is a stoichiometric coefficient against the others, and a
+    THICKNESS the layer's total, so neither alone says how much of an
+    element there is -- and the two are usually correlated. This is that,
+    through the full covariance. A single-element layer whose thickness
+    alone was varied is left out: its thickness line already says it all.
+    A layer with a depth profile has no one composition, and is left out too.
+    """
+    sample = inputs.sample
+    symbols = session.script.elements
+    layers = sorted({v.layer for v in varying if v.kind in ("thickness", "composition", "atoms")})
+    lines: list[str] = []
+    for layer in layers:
+        if sample.profiles is not None and sample.profiles[layer] is not None:
+            continue
+        present = [
+            symbols.index(symbol)
+            for symbol in session.script.layers[layer].composition
+            if symbol in symbols
+        ]
+        kinds = {v.kind for v in varying if v.layer == layer}
+        if not present or (kinds == {"thickness"} and len(present) < 2):
+            continue
+
+        def total(inp, layer=layer):
+            return inp.sample.thicknesses[layer]
+
+        def fraction(inp, element, layer=layer):
+            row = inp.sample.compositions[layer]
+            return row[element] / sum(row)
+
+        thick, sigma = propagate(errors, parameters, inputs, total)
+        rows = []
+        for element in present:
+            share = propagate(errors, parameters, inputs,
+                              lambda inp, e=element: 100.0 * fraction(inp, e))
+            areal = propagate(errors, parameters, inputs,
+                              lambda inp, e=element: total(inp) * fraction(inp, e))
+            rows.append((symbols[element], _value_sigma(*share), _value_sigma(*areal)))
+        share_width = max(len(r[1]) for r in rows)
+        areal_width = max(len(r[2]) for r in rows)
+        lines.append(f"\n  layer {layer + 1}: {_value_sigma(thick, sigma)} {_AREAL}")
+        for symbol, share, areal in rows:
+            lines.append(
+                f"    {symbol:3s} {share:>{share_width}s} at.%   {areal:>{areal_width}s} {_AREAL}"
+            )
+    return lines
+
+
+def _correlation_lines(varying, errors) -> list[str]:
+    """The pairs of parameters that trade off against each other."""
+    pairs = errors.strongly_correlated()
+    if not pairs:
+        return []
+    lines = [f"\n  strongly correlated (|r| > {STRONG_CORRELATION:g}), CORRELATIONS for all:"]
+    width = max(len(f"{varying[i].name} ~ {varying[j].name}") for i, j, _ in pairs)
+    for i, j, rho in pairs:
+        lines.append(f"    {f'{varying[i].name} ~ {varying[j].name}':{width}s}  {rho:+.3f}")
+    return lines
+
+
+def cmd_correlations(session, args: ArgReader) -> None:
+    """``CORRELATIONS`` -- the last GO's correlation matrix."""
+    args.done()
+    state = state_for(session)
+    if state.last_errors is None:
+        raise CommandError("no fit yet: GO first")
+    names, correlation, status = state.last_errors
+    print("  correlations from the last GO")
+    width = max(len(name) for name in names)
+    print(f"  {'':{width + 4}s}" + "".join(f"{k + 1:>7d}" for k in range(len(names))))
+    for i, name in enumerate(names):
+        cells = []
+        for j in range(i + 1):
+            rho = correlation[i, j]
+            cells.append(f"{rho:+7.3f}" if np.isfinite(rho) else f"{'-':>7s}")
+        tail = f"   ({status[i]})" if status[i] else ""
+        print(f"  {i + 1:2d}  {name:{width}s}" + "".join(cells) + tail)
+
+
 def cmd_go(session, args: ArgReader) -> None:
     args.done()
     from ...fit.lm import fit
@@ -1481,10 +1633,20 @@ def cmd_go(session, args: ArgReader) -> None:
 
     settle_floor = np.array([0.02 * (v.parameter.step or 0.0) for v in varying])
 
-    # The last result of each stage; the uncertainties of every parameter,
-    # from the last fit that varied it.
+    def stage_data(stage: _Stage) -> np.ndarray:
+        if stage.label != _PIXE_STAGE:
+            return observed
+        # The PIXE data take the dose the RBS normalisation window reads, as
+        # the RBS data do.
+        scale = 1.0
+        if state.windows.normalisation is not None:
+            theory = np.asarray(run(inputs), dtype=float)
+            n = min(theory.size, observed.size)
+            scale = state.windows.normalisation_factor(observed[:n], theory[:n])
+        return plan.data * scale
+
+    # The last result of each stage.
     outcomes: dict[str, object] = {}
-    uncertainties: dict[str, float] = {}
     evaluations = 0
     rounds, settled = 0, True
     started = time.perf_counter()
@@ -1496,16 +1658,7 @@ def cmd_go(session, args: ArgReader) -> None:
                 before = values()
                 for stage in stages:
                     stage_label = stage.label
-                    data = observed
-                    if stage.label == _PIXE_STAGE:
-                        # The PIXE data take the dose the RBS normalisation
-                        # window reads, as the RBS data do.
-                        scale = 1.0
-                        if state.windows.normalisation is not None:
-                            theory = np.asarray(run(inputs), dtype=float)
-                            n = min(theory.size, observed.size)
-                            scale = state.windows.normalisation_factor(observed[:n], theory[:n])
-                        data = plan.data * scale
+                    data = stage_data(stage)
                     groups = [stage.varying] if state.multi else [[v] for v in stage.varying]
                     for group in groups:
                         result = fit(
@@ -1515,9 +1668,9 @@ def cmd_go(session, args: ArgReader) -> None:
                             [fit_parameters[v.name] for v in group],
                             windows=stage.windows,
                             progress=_progress,
+                            errors=False,
                         )
                         evaluations += result.n_evaluations
-                        uncertainties.update(result.uncertainties)
                         if not state.multi:
                             entry = group[0]
                             factor, fmt, unit = _display(session, entry, per_areal.get(entry.layer))
@@ -1541,6 +1694,18 @@ def cmd_go(session, args: ArgReader) -> None:
                 if rounds == MAX_ROUNDS:
                     settled = False
                     break
+            # Every parameter together, over every spectrum: the joint
+            # uncertainties, whatever SINGLE or the stages did to get here.
+            position = {v.name: i for i, v in enumerate(varying)}
+            all_parameters = [fit_parameters[v.name] for v in varying]
+            errors = analyse(
+                [
+                    Spectrum(stage.simulate, stage_data(stage), stage.windows,
+                             [position[v.name] for v in stage.varying], stage.label)
+                    for stage in stages
+                ],
+                inputs, all_parameters, progress=lambda _: plotting.pump(session),
+            )
     except ValueError as error:
         raise CommandError(f"go: {error}") from None
     elapsed = time.perf_counter() - started
@@ -1556,27 +1721,36 @@ def cmd_go(session, args: ArgReader) -> None:
     report_lines.append(took)
     converged = settled and all(result.success for result in outcomes.values())
     width = max(len(label) for label in outcomes)
-    for i, stage in enumerate(stages):
-        result = outcomes[stage.label]
+    if len(stages) > 1:
+        width = max(width, len(_BOTH))
+    for i, (stage, goodness) in enumerate(zip(stages, errors.goodness)):
         label = f"{stage.label + ':':{width + 1}s} " if stage.label else ""
         chi_line = (
             f"{'' if i else chr(10)}  {label}"
-            f"reduced chi-square {result.reduced_chi_square:.4f} on {result.dof} dof"
+            f"reduced chi-square {goodness.reduced:.4f} on {goodness.dof} dof"
         )
         if stage.label in initial_reduced:
             chi_line += f"   (was {initial_reduced[stage.label]:.4f})"
+        chi_line += f"   p {_format_p(goodness.p_value)}"
         report_lines.append(chi_line)
+        shown = state.pixe_windows if stage.label == _PIXE_STAGE else state.windows.error
+        report_lines.extend(_goodness_lines(goodness, " " * len(label), shown))
+    if len(stages) > 1:
+        total, dof, p = errors.combined()
+        report_lines.append(
+            f"  {_BOTH + ':':{width + 1}s} reduced chi-square {total / dof:.4f} on {dof} dof"
+            f"   p {_format_p(p)}"
+        )
     if not settled:
         status = f"did not settle in {MAX_ROUNDS} rounds"
     else:
         status = "converged" if converged else "did not converge"
     report_lines.append(f"  {evaluations} evaluations, {status}")
-    for stage in stages:
-        result = outcomes[stage.label]
-        if result.n_invalid:
+    for stage, goodness in zip(stages, errors.goodness):
+        if goodness.n_invalid:
             where = f" ({stage.label})" if stage.label else ""
             report_lines.append(
-                f"  warning: {result.n_invalid} windowed channels had "
+                f"  warning: {goodness.n_invalid} windowed channels had "
                 f"no predicted counts{where}"
             )
     rbs = outcomes.get("RBS", outcomes.get(""))
@@ -1592,6 +1766,7 @@ def cmd_go(session, args: ArgReader) -> None:
             f"  data scaled by {rbs.normalisation:.5f} over the norm window"
             f"   (correction factor set to {new_correction:.5g})"
         )
+    report_lines.append(_uncertainty_note(stages, errors))
     # An ATOMS line brackets its layer's resulting thickness in Angstroms --
     # the same view SIM SHOW brackets in MODE ATOMS.
     angstroms = [None] * len(session.script.layers)
@@ -1602,22 +1777,25 @@ def cmd_go(session, args: ArgReader) -> None:
             )
         except KeyError:
             pass  # an element the table doesn't know: no brackets, as in SIM SHOW
-    for entry in varying:
-        name = entry.parameter.name
+    for i, entry in enumerate(varying):
         value = entry.parameter.get(inputs)
-        sigma = uncertainties.get(name)
         before = starting[entry.name]
         factor, fmt, unit = _display(session, entry, per_areal.get(entry.layer))
         suffix = f" {unit}" if unit else ""
         line = f"  {entry.name:26s} {fmt(value * factor) + suffix:>14s}"
-        if sigma:
-            line += f"  +/- {sigma * factor:.4g}{suffix}"
+        if errors.status[i]:
+            line += f"  ({errors.status[i]})"
+        else:
+            line += f"  +/- {errors.sigma[i] * factor:.4g}{suffix}"
         line += f"   (was {fmt(before * factor)}{suffix})"
         if entry.kind == "thickness" and unit.upper() != _AREAL:
             line += f"   [{thickness_label(value)} {_AREAL}]"
         elif entry.kind == "atoms" and angstroms[entry.layer] is not None:
             line += f"   [{thickness_label(angstroms[entry.layer][0])} A]"
         report_lines.append(line)
+    report_lines.extend(_layer_lines(session, varying, errors, all_parameters, inputs))
+    report_lines.extend(_correlation_lines(varying, errors))
+    state.last_errors = ([v.name for v in varying], errors.correlation, list(errors.status))
     new_structure = structure_label(session.script, normalize=session.plot.composition_fraction)
     report_lines.append(f"\n  {sample_id}: {new_structure}")
 
@@ -1684,6 +1862,9 @@ _ENTRIES: list[tuple[str, int, object, str]] = [
     ("FWHM", 2, _simple("fwhm"), "vary the detector resolution [<min> <max>]"),
     ("STRAGGLE", 5, _simple("straggle", "sample"), "vary the straggling constant [<min> <max>]"),
     ("FUZZ", 2, cmd_fuzz, "vary the fuzz parameter (not implemented)"),
+    # Before CORRECTION, which shares its first five letters: COR, CORR and
+    # CORRE still select CORRECTION.
+    ("CORRELATIONS", 6, cmd_correlations, "show the correlation matrix of the last GO"),
     ("CORRECTION", 3, _simple("correction"), "vary the normalization correction [<min> <max>]"),
     ("THETA", 4, _simple("theta"), "vary the sample tilt [<min> <max>]"),
     ("SLOPE", 5, _simple("kev/ch"),

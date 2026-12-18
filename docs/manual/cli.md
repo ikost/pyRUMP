@@ -68,6 +68,11 @@ Takes every `simulate` option, plus:
 `psi`, `fwhm`, `tau`, `current`, `correction`, `kev/ch`, `kev(0)`, `straggle`,
 `multiple_scatter`.
 
+It prints the same goodness of fit as PERT's `GO` (chi-square/dof, p-value,
+R-factor, residual runs) and each parameter with its 1-sigma statistical
+uncertainty, scaled up when chi-square/dof is above 1. See
+[Reading the fit report](pert.md#reading-the-fit-report).
+
 **Choose the window deliberately.** It should cover the part of the spectrum
 that constrains what you are fitting, and no more — see
 [Things that will catch you out](gotchas.md).

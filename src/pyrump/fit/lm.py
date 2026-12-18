@@ -28,6 +28,7 @@ from scipy.optimize import least_squares
 
 from .objective import chi_square
 from .parameters import FitInputs, Parameter, bounds, pack, unpack
+from .uncertainty import AT_BOUND, GoodnessOfFit, Spectrum, analyse, goodness_of_fit
 from .windows import WindowSet
 
 #: RUMP's defaults (pert.c:96-98).
@@ -54,8 +55,28 @@ class FitResult:
     """Data scale factor chosen by the normalisation window, if any."""
 
     covariance: np.ndarray | None = None
+    """Parameter covariance, already inflated by ``uncertainty_scale``**2;
+    zero in the rows and columns of a parameter without an uncertainty
+    (at a bound, unconstrained or degenerate -- see :mod:`.uncertainty`)."""
     uncertainties: dict[str, float] = field(default_factory=dict)
+    """One standard deviation per parameter, inflated by
+    ``uncertainty_scale``, from :func:`.uncertainty.analyse` at the
+    solution. A parameter held at a bound, or one the data do not
+    constrain, has none."""
     correlation: np.ndarray | None = None
+
+    goodness: GoodnessOfFit | None = None
+    """p-value, R-factor, runs test and per-window chi-square at the
+    solution (:mod:`.uncertainty`). Its chi-square per dof leaves out
+    channels with no predicted counts, which ``reduced_chi_square`` -- RUMP's
+    own ``chisqr$`` -- counts."""
+
+    uncertainty_scale: float = 1.0
+    """sqrt(max(1, chi-square/dof)): how much ``uncertainties`` were
+    inflated for a fit worse than counting statistics allow."""
+
+    at_bound: list[str] = field(default_factory=list)
+    """Parameters the fit left at one of their bounds."""
 
     n_invalid: int = 0
     """Windowed channels where the model predicted zero counts.
@@ -74,20 +95,6 @@ class FitResult:
     """
 
 
-def _covariance(jacobian: np.ndarray, reduced: float) -> np.ndarray | None:
-    """Parameter covariance from the Jacobian at the solution.
-
-    For a chi-square objective already scaled by its own errors, the covariance
-    is ``(J^T J)^-1``. Returns None if the Jacobian is rank-deficient, which
-    means at least one parameter is unconstrained by the data.
-    """
-    try:
-        hessian = jacobian.T @ jacobian
-        return np.linalg.inv(hessian)
-    except np.linalg.LinAlgError:
-        return None
-
-
 def fit(
     simulate_fn,
     data: np.ndarray,
@@ -99,6 +106,7 @@ def fit(
     derivative_step: float = DEFAULT_DERIVATIVE_STEP,
     eps: float = DEFAULT_EPS,
     progress: Callable[[int, float], None] | None = None,
+    errors: bool = True,
 ) -> FitResult:
     """Fit ``parameters`` so the simulation matches ``data``.
 
@@ -111,6 +119,10 @@ def fit(
     simulation (see the module docstring), so a fit with more than a few
     varying parameters can run for several seconds with nothing else printed
     in between; this is PERT's ``VOLUME`` hook into that.
+
+    ``errors`` runs :func:`.uncertainty.analyse` at the solution for the
+    uncertainties -- 2 simulations per parameter more. PERT's GO turns it
+    off and runs one analysis over all its fits at the end instead.
 
     Raises if a normalisation window is combined with a free ``correction``
     parameter, which is degenerate — RUMP rejects it too.
@@ -187,15 +199,26 @@ def fit(
         data[:n] * scale, final[:n], valid=mask[:n], n_parameters=len(parameters)
     )
 
-    covariance = _covariance(outcome.jac, summary.reduced)
+    covariance: np.ndarray | None = None
     uncertainties: dict[str, float] = {}
     correlation = None
-    if covariance is not None:
-        sigma = np.sqrt(np.abs(np.diag(covariance)))
-        uncertainties = {p.name: float(s) for p, s in zip(parameters, sigma)}
-        outer = np.outer(sigma, sigma)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            correlation = np.where(outer > 0, covariance / outer, 0.0)
+    at_bound: list[str] = []
+    if errors:
+        analysis = analyse(
+            [Spectrum(simulate_fn, data, windows, list(range(len(parameters))))],
+            inputs, parameters,
+        )
+        goodness = analysis.goodness[0]
+        covariance, correlation = analysis.covariance, analysis.correlation
+        uncertainties = {
+            name: float(sigma)
+            for name, sigma, status in zip(analysis.names, analysis.sigma, analysis.status)
+            if not status
+        }
+        at_bound = [name for name, status in zip(analysis.names, analysis.status)
+                    if status == AT_BOUND]
+    else:
+        goodness = goodness_of_fit(data[:n], final[:n], windows, len(parameters))
 
     if summary.n_invalid:
         warnings.warn(
@@ -221,4 +244,7 @@ def fit(
         uncertainties=uncertainties,
         correlation=correlation,
         n_invalid=summary.n_invalid,
+        goodness=goodness,
+        uncertainty_scale=goodness.scale,
+        at_bound=at_bound,
     )

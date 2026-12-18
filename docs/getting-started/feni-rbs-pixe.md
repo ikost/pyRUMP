@@ -266,34 +266,61 @@ PERT Command: go
   PIXE, channels 500-850: layer 2 composition Ni, PIXH K
   RBS, channels 820-1090: layer 1 thickness, layer 2 thickness, kev/ch, kev(0), fwhm
 
-  fit took 1.81 s, 4 rounds PIXE -> RBS
+  fit took 5.55 s, 4 rounds PIXE -> RBS
 
-  PIXE: reduced chi-square 3.7824 on 349 dof   (was 20.5992)
-  RBS:  reduced chi-square 15.4131 on 266 dof   (was 1132.2748)
+  PIXE: reduced chi-square 3.7824 on 349 dof   (was 20.5992)   p 9.9e-113
+        R-factor 11.92 %   residual runs 42, 45 if random (z -0.6)
+  RBS:  reduced chi-square 15.4131 on 266 dof   (was 1132.2748)   p < 1e-300
+        R-factor 7.52 %   residual runs 39, 96 if random (z -8.9)
+  both: reduced chi-square 8.8129 on 615 dof   p < 1e-300
   176 evaluations, converged
   data scaled by 1.08763 over the norm window   (correction factor set to 1.0876)
-  layer 1 thickness                    21 A  +/- 0.1541 A   (was 30 A)   [14 /CM2]
-  layer 2 thickness                   190 A  +/- 0.4496 A   (was 300 A)   [167 /CM2]
-  layer 2 composition Ni            2.10218  +/- 0.05512   (was 1)
-  PIXH K                           0.785425  +/- 0.01065   (was 1)
-  kev/ch                            1.60465  +/- 7.319e-05   (was 1.59)
-  kev(0)                            38.1995  +/- 0.06454   (was 40)
-  fwhm                              16.6065  +/- 0.06834   (was 15)
+
+  uncertainties: 1 sigma, statistical only; x1.94 PIXE, x3.93 RBS for chi-square/dof > 1
+  layer 1 thickness                    21 A  +/- 0.2937 A   (was 30 A)   [14 /CM2]
+  layer 2 thickness                   190 A  +/- 2.028 A   (was 300 A)   [167 /CM2]
+  layer 2 composition Ni            2.10218  +/- 0.1066   (was 1)
+  PIXH K                           0.785425  +/- 0.02199   (was 1)
+  kev/ch                            1.60465  +/- 0.001225   (was 1.59)
+  kev(0)                            38.1995  +/- 1.277   (was 40)
+  fwhm                              16.6065  +/- 0.1747   (was 15)
+
+  layer 2: 167.1 +/- 1.8 /CM2
+    Fe  32.2 +/- 1.1 at.%    53.9 +/- 1.9 /CM2
+    Ni  67.8 +/- 1.1 at.%   113.2 +/- 2.3 /CM2
+
+  strongly correlated (|r| > 0.9), CORRELATIONS for all:
+    kev/ch ~ kev(0)  -0.997
 
   FeNi: Si [5um] - SiO2 [280SIO2] - FeNi2.10 [190A] - Pt [21A]
 PERT Command: go
   ...
-  PIXE: reduced chi-square 3.4816 on 349 dof   (was 3.4837)
-  RBS:  reduced chi-square 14.5999 on 266 dof   (was 14.6002)
+  PIXE: reduced chi-square 3.4816 on 349 dof   (was 3.4837)   p 3.6e-96
+        R-factor 11.92 %   residual runs 39, 43 if random (z -0.8)
+  RBS:  reduced chi-square 14.5999 on 266 dof   (was 14.6002)   p < 1e-300
+        R-factor 7.99 %   residual runs 27, 86 if random (z -9.7)
   ...
-  PIXH K                           0.776244  +/- 0.01097   (was 0.785425)
+  PIXH K                           0.776244  +/- 0.02174   (was 0.785425)
+  ...
+  layer 2: 169.3 +/- 1.8 /CM2
+    Fe  32.2 +/- 1.1 at.%    54.6 +/- 1.9 /CM2
+    Ni  67.8 +/- 1.1 at.%   114.7 +/- 2.4 /CM2
   ...
 ```
 
 Run `GO` until nothing moves, here twice: the second `GO` starts from the
 dose correction the first one wrote, and H_K settles with it. Each
 spectrum reports its own chi-square: the PIXE one measures the
-composition fit, the RBS one the thicknesses and calibration.
+composition fit, the RBS one the thicknesses and calibration. In RBS the
+runs test (z −9) says the misfit is systematic, and the next section shows
+where. Each spectrum's uncertainties are scaled up for its own
+chi-square/dof: ×3.9 in RBS, ×1.9 in PIXE.
+
+The calibration offset and gain are correlated at −0.997. The window covers
+only channels 820–1090, so the offset, the energy at channel 0, is a long
+extrapolation: ±1.3 keV, from a gain known to ±0.0012 keV/ch over about
+1000 channels. The energies inside the window are pinned far better than
+that.
 
 ![The FeNi PIXE spectrum after the fit: the Fe and Ni K lines and Pt Lα matched, the PIXE window shaded](../assets/feni-pixe.png)
 
@@ -330,11 +357,12 @@ Your wish? sim show
 | Layer | Thickness | Areal density (10¹⁵ at/cm²) | Composition |
 |---|---|---|---|
 | Pt | 21 Å | 14 | |
-| FeNi | 190 Å | 169 (Fe 55, Ni 115) | Ni/Fe = 2.10 ± 0.06, i.e. Fe₃₂Ni₆₈ |
+| FeNi | 190 ± 2 Å | 169 ± 2 (Fe 54.6 ± 1.9, Ni 114.7 ± 2.4) | Ni/Fe = 2.10 ± 0.11, i.e. Ni 67.8 ± 1.1 at.% |
 | SiO₂ | 280 Å (fixed) | 185 | |
 
-The uncertainties are statistical only, as PERT reports them; the
-thicknesses in Å assume the elements' densities.
+The uncertainties are statistical only, as PERT reports them, scaled for
+each spectrum's chi-square; the thicknesses in Å assume the elements'
+densities.
 
 H_K = 0.78 means the PIXE setup constants predict 1.3 times the measured
 K-line yield at this dose. H absorbs that, so the ratio doesn't depend on

@@ -242,53 +242,89 @@ fitted to PIXE. `GO` fits:
 PERT Command: go
   Fitting MA8408: Si [5um] - SiO2 [300SIO2] - Ru [40A] - Mn3Pt [300A] - Ru [40A]
 
-  fit took 0.43 s
+  fit took 1.56 s
 
-  reduced chi-square 4.2900 on 792 dof   (was 141.5915)
+  reduced chi-square 4.2900 on 792 dof   (was 141.5915)   p < 1e-300
+  R-factor 4.20 %   residual runs 152, 206 if random (z -5.3)
   66 evaluations, converged
-  fwhm                              19.2299  +/- 0.1166   (was 15)
-  correction                       0.855636  +/- 0.001678   (was 1)
-  kev(0)                            47.3853  +/- 0.1454   (was 48)
-  layer 1 thickness                    40 A  +/- 0.3326 A   (was 40 A)   [29 /CM2]
-  layer 2 thickness                   314 A  +/- 0.7404 A   (was 300 A)   [242 /CM2]
-  layer 3 thickness                    41 A  +/- 0.3266 A   (was 40 A)   [30 /CM2]
-  layer 2 composition Mn            2.74154  +/- 0.01577   (was 3)
-  kev/ch                            1.59761  +/- 0.0001069   (was 1.59)
-  layer 4 thickness                325 SIO2  +/- 6.634 SIO2   (was 300 SIO2)   [215 /CM2]
+
+  uncertainties: 1 sigma, statistical only; x2.07 for chi-square/dof > 1
+  fwhm                              19.2299  +/- 0.1558   (was 15)
+  correction                       0.855636  +/- 0.003475   (was 1)
+  kev(0)                            47.3853  +/- 0.6828   (was 48)
+  layer 1 thickness                    40 A  +/- 0.6479 A   (was 40 A)   [29 /CM2]
+  layer 2 thickness                   314 A  +/- 1.387 A   (was 300 A)   [242 /CM2]
+  layer 3 thickness                    41 A  +/- 0.6569 A   (was 40 A)   [30 /CM2]
+  layer 2 composition Mn            2.74154  +/- 0.03019   (was 3)
+  kev/ch                            1.59761  +/- 0.0006729   (was 1.59)
+  layer 4 thickness                325 SIO2  +/- 15.65 SIO2   (was 300 SIO2)   [215 /CM2]
+
+  layer 2: 241.6 +/- 1.1 /CM2
+    Mn  73.27 +/- 0.22 at.%    177.1 +/- 1.1 /CM2
+    Pt  26.73 +/- 0.22 at.%   64.59 +/- 0.44 /CM2
+
+  layer 4: 215 +/- 10 /CM2
+    Si  33.33 at.%    71.6 +/- 3.4 /CM2
+    O   66.67 at.%   143.1 +/- 6.9 /CM2
+
+  strongly correlated (|r| > 0.9), CORRELATIONS for all:
+    kev(0) ~ kev/ch  -0.982
 
   MA8408: Si [5um] - SiO2 [325SIO2] - Ru [41A] - Mn2.74Pt [314A] - Ru [40A]
 PERT Command: go
   ...
-  reduced chi-square 3.9872 on 792 dof   (was 4.2731)
+  reduced chi-square 3.9872 on 792 dof   (was 4.2731)   p 8.8e-279
   ...
 PERT Command: go
   ...
-  reduced chi-square 3.7188 on 792 dof   (was 3.9872)
+  reduced chi-square 3.7188 on 792 dof   (was 3.9872)   p 1.5e-244
   ...
 PERT Command: go
   Fitting MA8408: Si [5um] - SiO2 [325SIO2] - Ru [41A] - Mn2.75Pt [314A] - Ru [39A]
 
-  fit took 0.27 s
+  fit took 1.05 s
 
-  reduced chi-square 3.7029 on 792 dof   (was 3.7190)
+  reduced chi-square 3.7029 on 792 dof   (was 3.7190)   p 1.4e-242
+  R-factor 4.00 %   residual runs 142, 208 if random (z -6.5)
   39 evaluations, converged
-  fwhm                              20.3534  +/- 0.1265   (was 20.21)
-  correction                       0.857688  +/- 0.001695   (was 0.857432)
-  kev(0)                            45.4401  +/- 0.1634   (was 45.8488)
-  layer 1 thickness                    39 A  +/- 0.3419 A   (was 39 A)   [29 /CM2]
-  layer 2 thickness                   314 A  +/- 0.8059 A   (was 314 A)   [241 /CM2]
-  layer 3 thickness                    41 A  +/- 0.3295 A   (was 41 A)   [30 /CM2]
-  layer 2 composition Mn            2.74087  +/- 0.01609   (was 2.75193)
-  kev/ch                            1.59945  +/- 0.000121   (was 1.59917)
-  layer 4 thickness                325 SIO2  +/- 7 SIO2   (was 325 SIO2)   [215 /CM2]
+
+  uncertainties: 1 sigma, statistical only; x1.92 for chi-square/dof > 1
+  fwhm                              20.3534  +/- 0.1567   (was 20.21)
+  correction                       0.857688  +/- 0.003232   (was 0.857432)
+  kev(0)                            45.4401  +/- 0.6023   (was 45.8488)
+  layer 1 thickness                    39 A  +/- 0.6031 A   (was 39 A)   [29 /CM2]
+  layer 2 thickness                   314 A  +/- 1.378 A   (was 314 A)   [241 /CM2]
+  layer 3 thickness                    41 A  +/- 0.6116 A   (was 41 A)   [30 /CM2]
+  layer 2 composition Mn            2.74087  +/- 0.02835   (was 2.75193)
+  kev/ch                            1.59945  +/- 0.0006008   (was 1.59917)
+  layer 4 thickness                325 SIO2  +/- 15.27 SIO2   (was 325 SIO2)   [215 /CM2]
+
+  layer 2: 241.4 +/- 1.1 /CM2
+    Mn  73.27 +/- 0.20 at.%    176.9 +/- 1.1 /CM2
+    Pt  26.73 +/- 0.20 at.%   64.53 +/- 0.41 /CM2
+
+  layer 4: 215 +/- 10 /CM2
+    Si  33.33 at.%    71.6 +/- 3.4 /CM2
+    O   66.67 at.%   143.1 +/- 6.7 /CM2
+
+  strongly correlated (|r| > 0.9), CORRELATIONS for all:
+    kev(0) ~ kev/ch  -0.979
 
   MA8408: Si [5um] - SiO2 [325SIO2] - Ru [41A] - Mn2.74Pt [314A] - Ru [39A]
 ```
 
 Run `GO` until nothing moves, here four times. The composition and the
 thicknesses are settled after the first; the resolution and the
-calibration offset, which trade off against each other on the peak edges,
-take a few rounds more. A fifth `GO` changes nothing.
+calibration take a few rounds more. A fifth `GO` changes nothing. The
+calibration's offset and gain trade off almost completely, as the report
+says (correlation −0.98). The window starts at channel 400, so the offset,
+the energy at channel 0, is an extrapolation. The energies across the
+window, the combination the data actually pin, are much better determined
+than either number alone.
+
+Chi-square/dof stays near 3.7, and the runs test (z −6.5) says why: the
+remaining misfit is systematic, long stretches of residuals of one sign,
+not noise. The uncertainties are scaled up by √3.7 ≈ 1.9 for it.
 
 ```
 PERT Command: highlight off
@@ -322,11 +358,13 @@ Your wish? sim show
 | Layer | Thickness | Areal density (10¹⁵ at/cm²) | Composition |
 |---|---|---|---|
 | Ru | 39 Å | 29 | |
-| MnPt | 314 Å | 241 (Mn 177, Pt 65) | Mn/Pt = 2.74 ± 0.02, i.e. Mn₇₃Pt₂₇ |
+| MnPt | 314 ± 1.4 Å | 241 ± 1 (Mn 177 ± 1, Pt 64.5 ± 0.4) | Mn/Pt = 2.74 ± 0.03, i.e. Mn 73.3 ± 0.2 at.% |
 | Ru | 41 Å | 30 | |
 | SiO₂ | 325 Å | 215 | |
 
-The uncertainties are statistical only, as PERT reports them; the
+The uncertainties are statistical only, as PERT reports them, scaled for
+the chi-square. The stopping powers alone are typically uncertain by
+3–5 %: 10–16 Å on the MnPt layer, against the ±1.4 Å here. The
 thicknesses in Å assume the elements' densities (silica's for the SiO₂).
 The fitted `CORRECTION`, 0.858, means about 17 % more ions reached the
 sample than the 10 µC the integrator recorded.

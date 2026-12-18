@@ -171,22 +171,43 @@ Your wish? pert get MnPt.pert go
   ...
   Fitting MA8408: Si [5um] - SiO2 [300SIO2] - Ru [40A] - Mn3Pt [300A] - Ru [40A]
 
-  fit took 0.45 s
+  fit took 1.56 s
 
-  reduced chi-square 4.2900 on 792 dof   (was 141.5915)
+  reduced chi-square 4.2900 on 792 dof   (was 141.5915)   p < 1e-300
+  R-factor 4.20 %   residual runs 152, 206 if random (z -5.3)
   66 evaluations, converged
-  fwhm                              19.2299  +/- 0.1166   (was 15)
-  correction                       0.855636  +/- 0.001678   (was 1)
-  kev(0)                            47.3853  +/- 0.1454   (was 48)
-  layer 1 thickness                    40 A  +/- 0.3326 A   (was 40 A)   [29 /CM2]
-  layer 2 thickness                   314 A  +/- 0.7404 A   (was 300 A)   [242 /CM2]
-  layer 3 thickness                    41 A  +/- 0.3266 A   (was 40 A)   [30 /CM2]
-  layer 2 composition Mn            2.74154  +/- 0.01577   (was 3)
-  kev/ch                            1.59761  +/- 0.0001069   (was 1.59)
-  layer 4 thickness                325 SIO2  +/- 6.634 SIO2   (was 300 SIO2)   [215 /CM2]
+
+  uncertainties: 1 sigma, statistical only; x2.07 for chi-square/dof > 1
+  fwhm                              19.2299  +/- 0.1558   (was 15)
+  correction                       0.855636  +/- 0.003475   (was 1)
+  kev(0)                            47.3853  +/- 0.6828   (was 48)
+  layer 1 thickness                    40 A  +/- 0.6479 A   (was 40 A)   [29 /CM2]
+  layer 2 thickness                   314 A  +/- 1.387 A   (was 300 A)   [242 /CM2]
+  layer 3 thickness                    41 A  +/- 0.6569 A   (was 40 A)   [30 /CM2]
+  layer 2 composition Mn            2.74154  +/- 0.03019   (was 3)
+  kev/ch                            1.59761  +/- 0.0006729   (was 1.59)
+  layer 4 thickness                325 SIO2  +/- 15.65 SIO2   (was 300 SIO2)   [215 /CM2]
+
+  layer 2: 241.6 +/- 1.1 /CM2
+    Mn  73.27 +/- 0.22 at.%    177.1 +/- 1.1 /CM2
+    Pt  26.73 +/- 0.22 at.%   64.59 +/- 0.44 /CM2
+
+  layer 4: 215 +/- 10 /CM2
+    Si  33.33 at.%    71.6 +/- 3.4 /CM2
+    O   66.67 at.%   143.1 +/- 6.9 /CM2
+
+  strongly correlated (|r| > 0.9), CORRELATIONS for all:
+    kev(0) ~ kev/ch  -0.982
 
   MA8408: Si [5um] - SiO2 [325SIO2] - Ru [41A] - Mn2.74Pt [314A] - Ru [40A]
 ```
+
+Under the chi-square come two more checks on the fit, and every
+uncertainty is one standard deviation from counting statistics, scaled up
+when chi-square/dof is above 1. For each varied layer, the report also
+gives each element's share and areal density, with their uncertainties.
+[Reading the fit report](../manual/pert.md#reading-the-fit-report) explains
+every line.
 
 Fitted values are written back into the sample description (`SIM SHOW`
 reflects them). Type `GO` again until nothing moves — here four times in

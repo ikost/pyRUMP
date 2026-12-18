@@ -94,6 +94,11 @@ PERT Command: single
   single-variable mode
 ```
 
+Either way, the uncertainties `GO` reports are the joint ones, with every
+correlation: once the fit has converged, they are worked out over all the
+varying parameters together, so a `SINGLE` fit reports the same as a `MULTI` one
+that reached the same values.
+
 #### `VOLUME`
 
 ```
@@ -188,6 +193,35 @@ PERT Command: cmp
 [`EXPORTCMP` / `EC`](shell.md#exportcmp-ec-new) writes the same comparison
 to a column file from here too, without leaving PERT, and
 [`EXPORT`](shell.md#export-new) writes the active buffer on its own.
+
+#### `CORRELATIONS` `[new]`
+
+Prints the correlation matrix of the last `GO`: +1 or −1 for two parameters
+the data can only pin together, 0 for independent ones. `GO` itself lists only
+the pairs past ±0.9. It takes six letters at least (`CORREL`), so that `COR`
+and `CORR` still select [`CORRECTION`](#correction).
+
+```
+PERT Command: correlations
+  correlations from the last GO
+                                  1      2      3      4      5      6      7      8      9
+   1  fwhm                   +1.000
+   2  correction             -0.118 +1.000
+   3  kev(0)                 -0.104 -0.149 +1.000
+   4  layer 1 thickness      +0.036 +0.215 -0.187 +1.000
+   5  layer 2 thickness      -0.500 +0.141 -0.071 -0.089 +1.000
+   6  layer 3 thickness      +0.036 +0.202 -0.006 +0.039 -0.086 +1.000
+   7  layer 2 composition Mn -0.196 -0.328 +0.023 -0.123 +0.539 -0.120 +1.000
+   8  kev/ch                 +0.168 +0.090 -0.979 +0.064 -0.046 -0.002 -0.057 +1.000
+   9  layer 4 thickness      +0.157 -0.188 -0.444 +0.001 -0.156 -0.176 -0.001 +0.468 +1.000
+```
+
+That is the [MnPt example](../getting-started/mnpt-rbs-pixe-check.md) after
+its fourth `GO`. The calibration offset and gain (3 and 8) trade off almost
+completely, because the window starts at channel 400: the offset is the
+energy at channel 0, extrapolated from there. The Mn content follows the
+MnPt thickness (5 and 7), since a thicker layer with more Mn gives a similar
+Pt peak. A parameter without an uncertainty (see the report) shows `-`.
 
 ### Saving and clearing
 
@@ -350,21 +384,33 @@ PERT Command: go
   PIXE, channels 786-994: layer 1 composition Ta, PIXH L
   RBS, channels 380-500:  layer 1 thickness
 
-  fit took 0.33 s, 2 rounds PIXE -> RBS
+  fit took 1.06 s, 2 rounds PIXE -> RBS
 
-  PIXE: reduced chi-square 1.1153 on 207 dof   (was 10.7757)
-  RBS:  reduced chi-square 1.5234 on 120 dof   (was 1.5276)
+  PIXE: reduced chi-square 1.1153 on 207 dof   (was 10.7757)   p 0.122
+        R-factor 8.40 %   residual runs 76, 72 if random (z +0.6)
+  RBS:  reduced chi-square 1.5234 on 120 dof   (was 1.5276)   p 1.9e-04
+        R-factor 0.70 %   residual runs 53, 52 if random (z +0.2)
+  both: reduced chi-square 1.2651 on 327 dof   p 8.0e-04
   40 evaluations, converged
-  layer 1 composition Ta            1.01684  +/- 0.02061   (was 2)
-  layer 1 thickness               1000 /cm2  +/- 0.2016 /cm2   (was 1000 /cm2)
-  PIXH L                           0.990994  +/- 0.008716   (was 1.25)
+
+  uncertainties: 1 sigma, statistical only; x1.06 PIXE, x1.23 RBS for chi-square/dof > 1
+  layer 1 composition Ta            1.01684  +/- 0.02165   (was 2)
+  layer 1 thickness               1000 /cm2  +/- 0.2291 /cm2   (was 1000 /cm2)
+  PIXH L                           0.990994  +/- 0.009176   (was 1.25)
+
+  layer 1: 999.86 +/- 0.23 /CM2
+    W   49.58 +/- 0.53 at.%   495.8 +/- 5.3 /CM2
+    Ta  50.42 +/- 0.53 at.%   504.1 +/- 5.3 /CM2
 
   film: Si [20000/cm2] - WTa1.02 [1000/cm2]
 ```
 
 That is a simulated W–Ta film (truth: Ta 1, H 1) started at Ta 2 with H_L
-25% off. From RBS alone the same fit gives Ta to ±0.057; the PIXE lines
-narrow it to ±0.021. The whole analysis of a measured Fe–Ni film, from
+25% off. From RBS alone the same fit gives Ta to ±0.070; the PIXE lines
+narrow it to ±0.022. Each spectrum gets its own goodness of fit, and `both`
+gives the two together. The uncertainties of a parameter fitted to one
+spectrum include what it shares with the parameters fitted to the other:
+the thickness from RBS moves the PIXE lines too. The whole analysis of a measured Fe–Ni film, from
 loading the data to saving the session, is the
 [FeNi worked example](../getting-started/feni-rbs-pixe.md).
 
@@ -607,10 +653,13 @@ PERT Command: go
   Fitting film: Si [20000/cm2] - NiFe0.25 [1000/cm2]
   PIXE, channels 618-846: pixoffset
 
-  fit took 0.10 s
+  fit took 0.13 s
 
-  PIXE: reduced chi-square 0.8583 on 228 dof   (was 11.2338)
+  PIXE: reduced chi-square 0.8583 on 228 dof   (was 11.2338)   p 0.941
+        R-factor 7.38 %   residual runs 48, 50 if random (z -0.5)
   8 evaluations, converged
+
+  uncertainties: 1 sigma, statistical only
   pixoffset                  -0.0381253 keV  +/- 0.0005252 keV   (was -0.0636456 keV)
 ```
 
@@ -664,6 +713,10 @@ PERT Command: pixoffset
 PERT Command: pixslope
 PERT Command: go
   ...
+  PIXE: reduced chi-square 0.8852 on 258 dof   (was 8.5888)   p 0.908
+        R-factor 3.33 %   residual runs 63, 64 if random (z -0.3)
+        chi-square per channel: 162-192 1.063, 618-846 0.853
+  ...
   pixoffset                  -0.0388966 keV  +/- 0.0003075 keV   (was -0.0486456 keV)
   pixslope                   0.0100981 keV/ch  +/- 1.029e-06 keV/ch   (was 0.0101434 keV/ch)
 ```
@@ -678,19 +731,33 @@ Your wish? pert get MnPt.pert go
   ...
   Fitting MA8408: Si [5um] - SiO2 [300SIO2] - Ru [40A] - Mn3Pt [300A] - Ru [40A]
 
-  fit took 0.45 s
+  fit took 1.56 s
 
-  reduced chi-square 4.2900 on 792 dof   (was 141.5915)
+  reduced chi-square 4.2900 on 792 dof   (was 141.5915)   p < 1e-300
+  R-factor 4.20 %   residual runs 152, 206 if random (z -5.3)
   66 evaluations, converged
-  fwhm                              19.2299  +/- 0.1166   (was 15)
-  correction                       0.855636  +/- 0.001678   (was 1)
-  kev(0)                            47.3853  +/- 0.1454   (was 48)
-  layer 1 thickness                    40 A  +/- 0.3326 A   (was 40 A)   [29 /CM2]
-  layer 2 thickness                   314 A  +/- 0.7404 A   (was 300 A)   [242 /CM2]
-  layer 3 thickness                    41 A  +/- 0.3266 A   (was 40 A)   [30 /CM2]
-  layer 2 composition Mn            2.74154  +/- 0.01577   (was 3)
-  kev/ch                            1.59761  +/- 0.0001069   (was 1.59)
-  layer 4 thickness                325 SIO2  +/- 6.634 SIO2   (was 300 SIO2)   [215 /CM2]
+
+  uncertainties: 1 sigma, statistical only; x2.07 for chi-square/dof > 1
+  fwhm                              19.2299  +/- 0.1558   (was 15)
+  correction                       0.855636  +/- 0.003475   (was 1)
+  kev(0)                            47.3853  +/- 0.6828   (was 48)
+  layer 1 thickness                    40 A  +/- 0.6479 A   (was 40 A)   [29 /CM2]
+  layer 2 thickness                   314 A  +/- 1.387 A   (was 300 A)   [242 /CM2]
+  layer 3 thickness                    41 A  +/- 0.6569 A   (was 40 A)   [30 /CM2]
+  layer 2 composition Mn            2.74154  +/- 0.03019   (was 3)
+  kev/ch                            1.59761  +/- 0.0006729   (was 1.59)
+  layer 4 thickness                325 SIO2  +/- 15.65 SIO2   (was 300 SIO2)   [215 /CM2]
+
+  layer 2: 241.6 +/- 1.1 /CM2
+    Mn  73.27 +/- 0.22 at.%    177.1 +/- 1.1 /CM2
+    Pt  26.73 +/- 0.22 at.%   64.59 +/- 0.44 /CM2
+
+  layer 4: 215 +/- 10 /CM2
+    Si  33.33 at.%    71.6 +/- 3.4 /CM2
+    O   66.67 at.%   143.1 +/- 6.9 /CM2
+
+  strongly correlated (|r| > 0.9), CORRELATIONS for all:
+    kev(0) ~ kev/ch  -0.982
 
   MA8408: Si [5um] - SiO2 [325SIO2] - Ru [41A] - Mn2.74Pt [314A] - Ru [40A]
 ```
@@ -702,15 +769,70 @@ Your wish? pert get MnPt.pert go
   model explains the data as well as counting statistics allow. Much more
   than 1 means a systematic mismatch: a missing layer, a wrong calibration or
   geometry, or non-Rutherford scattering in the window. Much less than 1
-  usually means the window is too narrow.
+  usually means the window is too narrow, or reaches into channels with only
+  a few counts: below about 5 counts a channel, even a perfect model gives
+  less than 1. Keep the window on channels with counts. The degrees of
+  freedom count only window channels where the model predicts counts.
+  Channels predicted empty add nothing to chi-square, so counting them, as
+  RUMP does, would make the fit look better than it is. A
+  `warning: … no predicted counts` line names them.
+* **`p …`** — the probability of a chi-square this large or larger if the
+  model were exactly right and only counting statistics remained. For
+  high-statistics RBS it is nearly always tiny: with 10⁵ counts in a peak, a
+  1 % stopping-power error is already many standard deviations. Read it next to
+  the runs test, not on its own.
+* **`R-factor`** — Σ|measured − simulated| / Σ measured over the windows.
+  Chi-square grows with the counts for the same relative misfit, so it can't
+  compare a long measurement with a short one; the R-factor can.
+* **`residual runs … if random (z …)`** — how often the residual's sign
+  changes from channel to channel, over the channels predicting at least 10
+  counts. (Below that, a channel mostly measures 0, and an empty tail would
+  read as one long run.) A model that is right leaves random signs, about as
+  many runs as printed after it, z near 0. A systematic misfit (an edge in
+  the wrong place, a missing layer, a stopping power off) leaves long
+  stretches of one sign: far fewer runs, z well below −3, as here. That is
+  what chi-square can't tell you: noise larger than Poisson raises
+  chi-square just as much but leaves z near 0.
+* **`chi-square per channel: …`** — only with more than one error window:
+  which one is fitted worst.
+* **`both: …`** — only when parameters are fitted to the PIXE spectrum too:
+  the RBS and the PIXE chi-square together, over every parameter.
 * **`… evaluations, converged`** — how many simulations the fit ran. `did not
   converge` means it stopped at its limit first: check the starting values
   or narrow the window before trusting the numbers.
+* **`uncertainties: …`** — what the `+/-` mean: one standard deviation, from
+  counting statistics. When chi-square/dof is above 1, the model does not
+  fit the data as closely as counting statistics would allow, and the
+  uncertainties are multiplied by √(chi-square/dof) (the factor printed,
+  per spectrum). They are never made smaller for chi-square/dof below 1.
+  Nothing held fixed counts: stopping powers (3–5 % typically), the solid
+  angle, the charge, the geometry. For thicknesses, those systematic errors
+  are usually larger than the statistical ones shown.
 * **One line per parameter** — the fitted value, its uncertainty, and the
   starting value. As in [`SIM SHOW`](sim.md#show), the other
   [`MODE`](config.md#mode-new)'s view follows in brackets. A `THICKNESS` is in
   the layer's own unit, with its 10¹⁵ at/cm² (`/CM2`) in brackets. An `ATOMS`
   amount is in `/CM2`, with the layer's resulting thickness in Å in
-  brackets.
+  brackets. Instead of an uncertainty, `(at bound)` means the fit stopped on
+  one of the parameter's `<min> <max>` bounds (or on 0 for a thickness or an
+  amount): the bound holds it there, not the data. `(unconstrained)` means
+  the data in the windows don't depend on it at all. `(degenerate)` means
+  some combination of the parameters is not pinned by the data, so no
+  uncertainty is meaningful.
+* **`layer …:`** — for each layer whose thickness or composition was varied,
+  its total in 10¹⁵ at/cm², then each element's share in at.% and its own
+  areal density. A `COMPOSITION` coefficient is only relative to the others,
+  and the areal density depends on the thickness as well, so these come from
+  the full covariance, correlations included. A share with no `+/-` is
+  fixed: only the thickness was varied. A single-element layer whose
+  thickness alone was varied is left out, because its thickness line says it
+  all.
+* **`strongly correlated`** — pairs of parameters with |correlation| above
+  0.9: the data pin only a combination of the two. Here the offset and the
+  gain trade off, because the window starts far from channel 0.
+  [`CORRELATIONS`](#correlations-new) prints the whole matrix.
 * **`data scaled by …`** — only with a `NORMALIZE` window: the scale applied,
   and the `CORRECTION` it was stored as.
+
+The `.report` an [`AUTOSNAP`](#autosnap-new) or `SNAP` writes keeps all of
+these lines.
